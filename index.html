@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en">
+<head>
+	<meta charset="utf-8">
+	<meta name="viewport" content="width=device-width, initial-scale=1">
+	<title>Game Hub</title>
+	<link rel="stylesheet" href="style.css">
+</head>
+<body>
+	<h1>Game Hub</h1>
+
+	<section id="lobby">
+		<input id="name" placeholder="Your name" maxlength="16">
+		<button id="create">Create room</button>
+		<div>
+			<input id="code" placeholder="Room code" maxlength="6">
+			<button id="join">Join</button>
+		</div>
+	</section>
+
+	<section id="room" hidden>
+		<p>Room code: <b id="roomCode"></b> <button id="leave">Leave</button></p>
+		<p id="status"></p>
+		<ul id="players"></ul>
+		<nav id="menu"></nav>
+		<div id="game"></div>
+	</section>
+
+	<script type="module" src="app.js"></script>
+</body>
+</html>
