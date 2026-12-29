@@ -1,7 +1,7 @@
 import {joinRoom} from 'https://esm.run/trystero@0.27.0'
 
 // Unique to this site, so other Trystero apps don't share your rooms
-const APP_ID = 'adrian-game-hub-ddea56ab'
+export const APP_ID = 'adrian-game-hub-ddea56ab'
 
 // The room creator is the host: it owns the state, everyone else sends actions to it
 export async function connect({code, name, isHost, games, onUpdate, onHostLeft}) {

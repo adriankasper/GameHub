@@ -1,12 +1,20 @@
-body {
-	font-family: system-ui, sans-serif;
-	max-width: 600px;
-	margin: 2rem auto;
-	padding: 0 1rem;
-	background: #111;
-	color: #eee;
+:root {
+	--card: #171a2b;
+	--line: #2b3050;
+	--muted: #9aa0bd;
+	--accent: #6c7bff;
+	color-scheme: dark;
 }
 
+body {
+	font-family: system-ui, sans-serif;
+	margin: 0;
+	min-height: 100vh;
+	background: radial-gradient(circle at top, #252a4d, #0d0f1a 60%) fixed;
+	color: #eef0ff;
+}
+
+/* Base control styles, also used inside games */
 input, button {
 	font: inherit;
 	padding: 0.5rem 0.8rem;
@@ -17,13 +25,195 @@ button {
 	cursor: pointer;
 }
 
+/* Everything below is scoped to the hub page, so full screen games keep their own look */
+main {
+	max-width: 640px;
+	margin: 0 auto;
+	padding: 2rem 1rem;
+}
+
+main header {
+	text-align: center;
+	margin-bottom: 1.5rem;
+}
+
+main h1 {
+	margin: 0;
+	font-size: 2.6rem;
+	background: linear-gradient(90deg, #8e9bff, #ff8fc7);
+	background-clip: text;
+	color: transparent;
+}
+
+main header p, .muted {
+	color: var(--muted);
+}
+
+main h2 {
+	font-size: 0.8rem;
+	text-transform: uppercase;
+	letter-spacing: 0.08em;
+	color: var(--muted);
+}
+
+.card {
+	background: var(--card);
+	border: 1px solid var(--line);
+	border-radius: 16px;
+	padding: 1.25rem;
+	margin-bottom: 1rem;
+	box-shadow: 0 10px 30px #0006;
+}
+
+main input:not([type="checkbox"]) {
+	box-sizing: border-box;
+	width: 100%;
+	background: #0f1120;
+	color: inherit;
+	border: 1px solid var(--line);
+	border-radius: 10px;
+}
+
+main input:focus-visible, main button:focus-visible {
+	outline: 2px solid var(--accent);
+	outline-offset: 2px;
+}
+
+main button {
+	background: #262b47;
+	color: inherit;
+	border: 1px solid var(--line);
+	border-radius: 10px;
+	transition: filter 0.15s, transform 0.15s;
+}
+
+main button:hover:not(:disabled) {
+	filter: brightness(1.25);
+	transform: translateY(-1px);
+}
+
+main button:disabled {
+	opacity: 0.5;
+	cursor: default;
+}
+
+main button.primary, main button.active {
+	background: var(--accent);
+	border-color: var(--accent);
+	opacity: 1;
+}
+
+.columns {
+	display: grid;
+	grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+	gap: 1.25rem;
+}
+
+.columns > div {
+	display: flex;
+	flex-direction: column;
+	gap: 0.3rem;
+}
+
+.columns button, .check {
+	margin-top: auto;
+}
+
+.check {
+	padding: 0.5rem 0;
+}
+
+#code {
+	text-transform: uppercase;
+	letter-spacing: 0.3em;
+}
+
+.dot {
+	display: inline-block;
+	width: 8px;
+	height: 8px;
+	border-radius: 50%;
+	background: #43d17a;
+	box-shadow: 0 0 8px #43d17a;
+}
+
+#lobbies, #players {
+	list-style: none;
+	padding: 0;
+	margin: 0;
+}
+
+#lobbies li {
+	display: flex;
+	justify-content: space-between;
+	align-items: center;
+	gap: 1rem;
+	padding: 0.7rem 0.9rem;
+	margin-top: 0.5rem;
+	border: 1px solid var(--line);
+	border-radius: 12px;
+}
+
+#lobbies li span {
+	display: flex;
+	flex-direction: column;
+	min-width: 0;
+	overflow-wrap: anywhere;
+}
+
+#lobbies small {
+	color: var(--muted);
+}
+
+#lobbies li.empty {
+	justify-content: center;
+	color: var(--muted);
+	border-style: dashed;
+}
+
+.room-head {
+	display: flex;
+	justify-content: space-between;
+	align-items: center;
+}
+
+#roomCode {
+	display: block;
+	font: bold 2rem monospace;
+	letter-spacing: 0.2em;
+	user-select: all;
+}
+
+#status:empty {
+	display: none;
+}
+
+#players, #menu {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 0.5rem;
+}
+
+#players li {
+	background: #262b47;
+	border-radius: 999px;
+	padding: 0.35rem 0.9rem;
+}
+
+#game:not(:empty) {
+	margin-top: 1.25rem;
+	text-align: center;
+}
+
 .board {
 	display: grid;
 	grid-template-columns: repeat(3, 80px);
-	gap: 4px;
+	justify-content: center;
+	gap: 6px;
+	margin-bottom: 0.5rem;
 }
 
-.board button {
+main .board button {
 	height: 80px;
 	font-size: 2rem;
 }

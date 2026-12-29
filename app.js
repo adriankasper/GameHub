@@ -1,4 +1,5 @@
 import {connect} from './net.js'
+import {openDirectory} from './directory.js'
 import tictactoe from './games/tictactoe.js'
 import clickrace from './games/clickrace.js'
 import airport from './games/airport/index.js'
@@ -7,15 +8,61 @@ import airport from './games/airport/index.js'
 const games = {tictactoe, clickrace, airport}
 
 const $ = id => document.getElementById(id)
+
+// Remember the nickname. Storage can be blocked by browser settings, so failures are ignored
+try {
+	$('name').value = localStorage.getItem('nickname') ?? ''
+} catch {}
+$('name').oninput = () => {
+	try {
+		localStorage.setItem('nickname', $('name').value.trim())
+	} catch {}
+}
 let session = null
+// Set only for the host of a public room
+let listing = null
 // Set for games that draw themselves once and then receive updates, instead of being redrawn
 let running = null
 
-async function enter(code, isHost) {
+function showLobbies(lobbies) {
+	const items = lobbies.map(lobby => {
+		const li = document.createElement('li')
+		const text = document.createElement('span')
+		const title = document.createElement('b')
+		const details = document.createElement('small')
+		const people = lobby.count === 1 ? 'person' : 'people'
+		title.textContent = `${lobby.host}'s room`
+		details.textContent = `${lobby.game} · ${lobby.count} ${people}`
+		text.append(title, details)
+		const button = document.createElement('button')
+		button.textContent = 'Join'
+		button.onclick = () => enter(lobby.code, false)
+		li.append(text, button)
+		return li
+	})
+	if (!items.length) {
+		const li = document.createElement('li')
+		li.className = 'empty'
+		li.textContent = 'No public lobbies right now'
+		items.push(li)
+	}
+	$('lobbies').replaceChildren(...items)
+}
+
+const directory = openDirectory(lobbies => showLobbies(lobbies))
+showLobbies([])
+
+async function enter(code, isHost, isPublic) {
 	const name = $('name').value.trim() || 'Player'
 	$('lobby').hidden = true
 	$('room').hidden = false
 	$('roomCode').textContent = code
+
+	if (isHost && isPublic) {
+		listing = {code, host: name}
+	} else {
+		directory.close()
+	}
 
 	session = await connect({
 		code,
@@ -36,6 +83,10 @@ function render(snapshot) {
 	}
 	const {players, gameId, state} = snapshot
 
+	if (listing && players.length) {
+		directory.announce({...listing, game: games[gameId]?.name ?? 'In lobby', count: players.length})
+	}
+
 	$('status').textContent = players.length ? '' : 'Looking for the host...'
 	$('players').replaceChildren(...players.map(p => {
 		const li = document.createElement('li')
@@ -47,6 +98,7 @@ function render(snapshot) {
 		const button = document.createElement('button')
 		button.textContent = game.name
 		button.disabled = !session.isHost
+		button.className = id === gameId ? 'active' : ''
 		button.onclick = () => session.startGame(id)
 		return button
 	}))
@@ -87,7 +139,7 @@ function render(snapshot) {
 
 $('create').onclick = () => {
 	const code = Math.random().toString(36).slice(2, 8).toUpperCase()
-	enter(code, true)
+	enter(code, true, $('public').checked)
 }
 
 $('join').onclick = () => {
@@ -97,7 +149,17 @@ $('join').onclick = () => {
 	}
 }
 
+$('code').onkeydown = e => {
+	if (e.key === 'Enter') {
+		$('join').click()
+	}
+}
+
 $('leave').onclick = () => {
 	session?.leave()
+	// Guests already left the directory when they joined a room
+	if (listing) {
+		directory.close()
+	}
 	location.reload()
 }

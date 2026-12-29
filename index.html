@@ -7,24 +7,53 @@
 	<link rel="stylesheet" href="style.css">
 </head>
 <body>
-	<h1>Game Hub</h1>
+	<main>
+		<header>
+			<h1>Game Hub</h1>
+			<p>Play together in your browser</p>
+		</header>
 
-	<section id="lobby">
-		<input id="name" placeholder="Your name" maxlength="16">
-		<button id="create">Create room</button>
-		<div>
-			<input id="code" placeholder="Room code" maxlength="6">
-			<button id="join">Join</button>
-		</div>
-	</section>
+		<section id="lobby">
+			<div class="card">
+				<label for="name">Nickname</label>
+				<input id="name" placeholder="Your name" maxlength="16" autocomplete="nickname">
 
-	<section id="room" hidden>
-		<p>Room code: <b id="roomCode"></b> <button id="leave">Leave</button></p>
-		<p id="status"></p>
-		<ul id="players"></ul>
-		<nav id="menu"></nav>
-		<div id="game"></div>
-	</section>
+				<div class="columns">
+					<div>
+						<h2>New room</h2>
+						<label class="check"><input type="checkbox" id="public" checked> Show in public lobbies</label>
+						<button id="create" class="primary">Create room</button>
+					</div>
+					<div>
+						<h2>Join with code</h2>
+						<input id="code" placeholder="ABC123" maxlength="6" autocomplete="off">
+						<button id="join">Join</button>
+					</div>
+				</div>
+			</div>
+
+			<div class="card">
+				<h2><span class="dot"></span> Public lobbies</h2>
+				<ul id="lobbies"></ul>
+			</div>
+		</section>
+
+		<section id="room" class="card" hidden>
+			<div class="room-head">
+				<div>
+					<span class="muted">Room code</span>
+					<b id="roomCode"></b>
+				</div>
+				<button id="leave">Leave</button>
+			</div>
+			<p id="status" class="muted"></p>
+			<h2>Players</h2>
+			<ul id="players"></ul>
+			<h2>Games</h2>
+			<nav id="menu"></nav>
+			<div id="game"></div>
+		</section>
+	</main>
 
 	<script type="module" src="app.js"></script>
 </body>
