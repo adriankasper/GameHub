@@ -2,7 +2,7 @@
 import {RULES, VEHICLES, HQ, STRUCTURES} from '../data.js'
 import {FIELD, FOREST, angleTo, cellAt, clamp, eachCellNear} from './grid.js'
 import {seesGround, viewers} from './vision.js'
-import {tell, warn} from './events.js'
+import {SPECTATORS, tell, warn} from './events.js'
 
 export const makeId = () => Math.random().toString(36).slice(2, 9)
 export const gap = (a, b) => Math.hypot(a.x - b.x, a.z - b.z)
@@ -46,8 +46,8 @@ export function pickTarget(state, shooter, weapon, extra = 0) {
 }
 
 function destroy(state, target, by) {
-	for (const player of [0, 1]) {
-		if (target.seen[player]) {
+	for (const player of [0, 1, SPECTATORS]) {
+		if (player === SPECTATORS || target.seen[player]) {
 			tell(state, player, {type: 'boom', x: target.x, z: target.z, size: target.type ? 3 : 7})
 		}
 	}
@@ -103,10 +103,11 @@ function fire(state, shooter, weapon, point, target) {
 		const factor = !target.type ? weapon.vsBuilding : definition(target).armored ? weapon.vsArmor : 1
 		damage(state, target, weapon.damage * (factor ?? 1), shooter.id, shooter.owner)
 	}
-	for (const player of [0, 1]) {
+	for (const player of [0, 1, SPECTATORS]) {
 		// Someone hit from out of sight sees the impact, but not where it came from
-		const from = shooter.seen[player] ? [shooter.x, shooter.z] : null
-		const to = target && !weapon.shell && target.seen[player] ? [target.x, target.z] : null
+		const sees = thing => player === SPECTATORS || thing.seen[player]
+		const from = sees(shooter) ? [shooter.x, shooter.z] : null
+		const to = target && !weapon.shell && sees(target) ? [target.x, target.z] : null
 		if (from || to) {
 			tell(state, player, {type: 'shot', from, to, heavy: weapon.damage > 20})
 		}
@@ -133,8 +134,8 @@ export function stepShells(state, dt) {
 			continue
 		}
 		const at = {x: shell.tx, z: shell.tz}
-		for (const player of [0, 1]) {
-			if (player === shell.owner || seesGround(viewers(state, player), at.x, at.z)) {
+		for (const player of [0, 1, SPECTATORS]) {
+			if (player === SPECTATORS || player === shell.owner || seesGround(viewers(state, player), at.x, at.z)) {
 				tell(state, player, {type: 'boom', ...at, size: 5})
 			}
 		}

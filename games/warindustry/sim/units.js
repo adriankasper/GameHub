@@ -6,7 +6,7 @@ import {engage, findEnemy, gap, makeId, pickTarget, reach} from './combat.js'
 import {deliver} from './sites.js'
 
 // Searches are spread over steps, so ordering a big army doesn't cause a hitch
-const PATHS_PER_STEP = 10
+const PATHS_PER_STEP = 4
 let searches = 0
 // Not Infinity, which JSON can't hold
 const FAR = 1e9

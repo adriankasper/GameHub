@@ -1,8 +1,8 @@
 // Every balance value lives here, so playtesting never means searching through the code.
 // Distances are metres, times are seconds, angles are radians
 
-export const MAP = {cols: 120, rows: 70, cell: 2}
-export const HQ_X = 100
+export const MAP = {cols: 240, rows: 140, cell: 2}
+export const HQ_X = 200
 export const TERRAIN_SPEED = [1, 0.6, 1.4, 0] // field, forest, road, lake
 
 export const RULES = {
@@ -35,7 +35,7 @@ export const VEHICLES = {
 		// fixed: the whole vehicle has to stop and face the target
 		weapon: {range: 70, minRange: 12, damage: 120, reload: 8, aim: 1, fixed: true, shell: {speed: 35, scatter: 4, splash: 5, clears: 4}}
 	},
-	recon: {name: 'Recon plane', cost: 120, time: 30, flight: {speed: 25, vision: 25, time: 12}}
+	recon: {name: 'Recon plane', cost: 120, time: 30, flight: {speed: 40, vision: 25, time: 12}}
 }
 
 export const HQ = {
@@ -61,11 +61,8 @@ export const FACTORY = {
 	storage: 500,
 	demolishRefund: 0.5,
 	queueLimit: 8,
-	start: [
-		{type: 'generator', x: 0, y: 0},
-		{type: 'extractor', x: 3, y: 0},
-		{type: 'light', x: 6, y: 0}
-	]
+	// Free and finished at once, the player picks the spots
+	start: ['generator', 'extractor', 'light']
 }
 
 export const MACHINES = {

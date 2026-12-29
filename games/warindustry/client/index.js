@@ -18,32 +18,25 @@ export function mount(el, {state, players, send, leave, endGame}) {
 	document.body.append(root)
 
 	const {side} = state
-	const nameOf = (list, index) => list.find(p => p.id === state.ids[index])?.name ?? 'Nobody'
+	const spectator = side < 0
+	// Spectators see the first player on the left, in blue
+	const home = Math.max(0, side)
+	const names = state.ids.map(id => players.find(p => p.id === id)?.name ?? (id ? 'Player' : 'Practice'))
 	const game = {
 		view: state,
+		spectator,
+		names,
 		selection: new Set(),
 		// What the next click does, or null: {type: 'order' | 'place' | 'recon', ...}
 		tool: null,
 		// Where finished vehicles are deployed
 		point: 'base',
-		act: action => send({round: game.view.round, ...action})
+		act: action => spectator || send({round: game.view.round, ...action}),
+		// Every factory this screen may look into
+		factories: () => spectator ? game.view.factories.map((me, side) => ({side, me})) : [{side, me: game.view.me}]
 	}
 	const ui = createUI(root, game, {leave, endGame})
-	ui.names(nameOf(players, Math.max(0, side)), state.practice ? 'Practice' : nameOf(players, 1 - Math.max(0, side)))
-
-	// Spectators only get the score, there is no battlefield to draw
-	if (side < 0) {
-		ui.spectate()
-		ui.update()
-		return {
-			update(next) {
-				game.view = next
-				ui.update()
-			},
-			destroy: () => root.remove(),
-			debug: game
-		}
-	}
+	ui.names(names[home], names[1 - home])
 
 	const world = createScene(root, side)
 	const actors = createActors(world, side)
@@ -52,8 +45,12 @@ export function mount(el, {state, players, send, leave, endGame}) {
 	const minimap = createMinimap(ui.map, side, world.fogCanvas, (x, z) => world.goTo(x, z))
 	let seenEvents = 0
 	let alert = null
-	let redraw = true
+	// The changed part of the map that still has to be painted
+	const everything = {c1: 0, r1: 0, c2: MAP.cols - 1, r2: MAP.rows - 1}
+	let dirty = {...everything}
 	let sinceTerrain = 1
+	// Which side a spectator jumps to next
+	let turn = 1
 	let sinceMap = 1
 	let last = performance.now()
 	let frame = 0
@@ -91,12 +88,35 @@ export function mount(el, {state, players, send, leave, endGame}) {
 			}
 		},
 		inFactory: () => -facing(side) * world.look.x > MAP.cols * MAP.cell / 2 - 4,
-		goHome: () => world.goTo(game.view.hqs[side].x + facing(side) * 14, 0, 80),
+		goHome() {
+			const at = spectator ? turn = 1 - turn : side
+			world.goTo(game.view.hqs[at].x + facing(at) * 14, 0, 80)
+		},
 		// A little lower, so the build panel doesn't cover the grid
-		goFactory: () => world.goTo(-facing(side) * FACTORY_VIEW.x, facing(side) * 9, 72),
+		goFactory() {
+			const at = spectator ? turn = 1 - turn : side
+			world.goTo(-facing(at) * FACTORY_VIEW.x, facing(side) * 9, 72)
+		},
+		toggleFly() {
+			if (spectator) {
+				world.toggleFly()
+				ui.update()
+			}
+		},
 		goAlert: () => alert && world.goTo(alert.x, alert.z)
 	})
 	const input = createInput(root, world, actors, game)
+
+	// Where to look when a match begins
+	function opening() {
+		if (spectator) {
+			world.overview()
+		} else if (game.view.me.free.length) {
+			game.goFactory()
+		} else {
+			game.goHome()
+		}
+	}
 
 	function receive(next) {
 		const rematch = next.round !== game.view.round
@@ -110,27 +130,31 @@ export function mount(el, {state, players, send, leave, endGame}) {
 			game.tool = null
 			seenEvents = 0
 			alert = null
-			redraw = true
+			dirty = {...everything}
 		}
 		game.view = next
 		if (rematch) {
-			game.goHome()
+			opening()
 		}
 		for (const [r, row] of Object.entries(next.terrain)) {
 			for (let c = 0; c < MAP.cols; c++) {
 				const i = r * MAP.cols + c
 				if (known[i] !== +row[c]) {
 					known[i] = +row[c]
-					redraw = true
+					dirty ??= {c1: c, r1: +r, c2: c, r2: +r}
+					dirty.c1 = Math.min(dirty.c1, c)
+					dirty.c2 = Math.max(dirty.c2, c)
+					dirty.r1 = Math.min(dirty.r1, +r)
+					dirty.r2 = Math.max(dirty.r2, +r)
 				}
 			}
 		}
-		const alive = new Set([...next.units, ...next.sites, ...next.hqs, ...next.me.machines].map(o => o.id))
+		const alive = new Set([...next.units, ...next.sites, ...next.hqs, ...game.factories().flatMap(f => f.me.machines)].map(o => o.id))
 		game.selection.forEach(id => alive.has(id) || game.selection.delete(id))
 		if (game.point !== 'base' && !next.sites.some(s => s.id === game.point && s.side === 'mine' && s.status === 'active')) {
 			game.point = 'base'
 		}
-		if (game.tool?.type === 'recon' && !next.me.ready.some(r => r.type === 'recon') || game.tool?.type === 'order' && !game.selection.size) {
+		if (game.tool?.type === 'recon' && !next.me?.ready.some(r => r.type === 'recon') || game.tool?.type === 'order' && !game.selection.size) {
 			game.tool = null
 		}
 		for (const event of next.events) {
@@ -139,7 +163,7 @@ export function mount(el, {state, players, send, leave, endGame}) {
 			}
 			seenEvents = event.n
 			if (event.type === 'text') {
-				ui.toast(event.text, event.tone)
+				ui.toast(spectator ? `${names[event.who]}: ${event.text}` : event.text, event.tone)
 				if (event.x !== undefined) {
 					alert = {x: event.x, z: event.z, until: performance.now() + 6000}
 				}
@@ -159,10 +183,10 @@ export function mount(el, {state, players, send, leave, endGame}) {
 		sinceTerrain += dt
 		sinceMap += dt
 		// Exploring changes the ground all the time, a few redraws a second are enough
-		if (redraw && sinceTerrain > 0.3) {
-			redraw = false
+		if (dirty && sinceTerrain > 0.3) {
+			world.setTerrain(known, dirty)
+			dirty = null
 			sinceTerrain = 0
-			world.setTerrain(known)
 			minimap.setTerrain(known)
 		}
 		input.draw(dt)
@@ -179,6 +203,7 @@ export function mount(el, {state, players, send, leave, endGame}) {
 	addEventListener('resize', world.resize)
 	world.resize()
 	receive(state)
+	opening()
 	frame = requestAnimationFrame(loop)
 
 	return {

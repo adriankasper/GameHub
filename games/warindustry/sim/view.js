@@ -1,4 +1,5 @@
-// What one player is allowed to know. This is all that ever leaves the host, so nothing hidden may be added here
+// What one person is allowed to know. This is all that ever leaves the host, so nothing hidden may be added to a player's view.
+// Spectators see everything
 import {MAP} from '../data.js'
 import {capacity} from './factory.js'
 import {seesGround, viewers} from './vision.js'
@@ -47,6 +48,45 @@ function terrainRows(state, known) {
 	return rows
 }
 
+function factoryView(state, player) {
+	const me = state.players[player]
+	return {
+		materials: Math.floor(me.materials),
+		capacity: capacity(me),
+		supply: me.supply,
+		usage: me.usage,
+		free: me.free,
+		ready: me.ready,
+		machines: me.machines.map(m => ({...m, built: short(m.built), work: short(m.work)})),
+		army: state.units.filter(u => u.owner === player).length
+	}
+}
+
+const flightView = (f, full) => ({
+	id: f.id, owner: f.owner, x: short(f.x), z: short(f.z), rot: short(f.rot),
+	...(full ? {tx: f.tx, tz: f.tz, over: f.phase === 'over'} : {})
+})
+const wreckView = ({id, type, x, z, rot}) => ({id, type, x: short(x), z: short(z), rot: short(rot)})
+
+// Both sides at once: both armies and factories, and all land that either player has seen.
+// Sites are described from the first player's side, so mine and enemy tell the two apart
+function spectatorView(state, shared) {
+	const [a, b] = state.players
+	const known = state.terrain.map((type, i) => a.known[i] || b.known[i] ? type + 1 : 0)
+	return {
+		...shared,
+		hqs: state.hqs.map(h => ({id: h.id, owner: h.owner, x: h.x, z: h.z, seen: true, hp: Math.max(0, Math.ceil(h.hp))})),
+		units: state.units.map(u => unitView(u, true)),
+		sites: state.sites.filter(s => s.found[0] || s.found[1]).map(s => ({...siteView(state, s, 0, true), delivered: s.delivered, progress: short(s.progress)})),
+		shells: state.shells.map(s => ({...shellView(s), mine: s.owner === 0})),
+		flights: state.flights.map(f => flightView(f, true)),
+		wrecks: state.wrecks.map(wreckView),
+		terrain: terrainRows(state, known),
+		events: state.audience.events,
+		factories: [factoryView(state, 0), factoryView(state, 1)]
+	}
+}
+
 export function view(state, playerId) {
 	const player = state.ids.indexOf(playerId)
 	const over = state.winner !== null
@@ -55,10 +95,8 @@ export function view(state, playerId) {
 		practice: !state.ids[1]
 	}
 	if (player < 0) {
-		// Spectators could tell a player what they see, so they only get the score
-		return {...shared, hqs: state.hqs.map(h => ({owner: h.owner, hp: Math.ceil(h.hp)}))}
+		return spectatorView(state, shared)
 	}
-	const me = state.players[player]
 	const eyes = viewers(state, player)
 	const visible = (x, z) => over || seesGround(eyes, x, z)
 	return {
@@ -67,21 +105,10 @@ export function view(state, playerId) {
 		units: state.units.filter(u => over || u.seen[player]).map(u => unitView(u, u.owner === player)),
 		sites: state.sites.filter(s => over || s.found[player]).map(s => siteView(state, s, player, over)),
 		shells: state.shells.map(s => ({...shellView(s), mine: s.owner === player})).filter(s => s.mine || visible(s.x, s.z)),
-		flights: state.flights.filter(f => f.owner === player || visible(f.x, f.z)).map(f => ({
-			id: f.id, owner: f.owner, x: short(f.x), z: short(f.z), rot: short(f.rot),
-			...(f.owner === player ? {tx: f.tx, tz: f.tz, over: f.phase === 'over'} : {})
-		})),
-		wrecks: state.wrecks.filter(w => visible(w.x, w.z)).map(({id, type, x, z, rot}) => ({id, type, x: short(x), z: short(z), rot: short(rot)})),
-		terrain: terrainRows(state, me.known),
-		events: me.events,
-		me: {
-			materials: Math.floor(me.materials),
-			capacity: capacity(me),
-			supply: me.supply,
-			usage: me.usage,
-			ready: me.ready,
-			machines: me.machines.map(m => ({...m, built: short(m.built), work: short(m.work)})),
-			army: state.units.filter(u => u.owner === player).length
-		}
+		flights: state.flights.filter(f => f.owner === player || visible(f.x, f.z)).map(f => flightView(f, f.owner === player)),
+		wrecks: state.wrecks.filter(w => visible(w.x, w.z)).map(wreckView),
+		terrain: terrainRows(state, state.players[player].known),
+		events: state.players[player].events,
+		me: factoryView(state, player)
 	}
 }

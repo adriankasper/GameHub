@@ -9,6 +9,8 @@ const ORDER_COLOURS = {move: 0x7ee08a, attack: 0xff6b5e, focus: 0xff6b5e, bombar
 const SIZES = {hq: HQ.radius + 1, site: 4}
 
 export function createActors({scene, camera}, side) {
+	// Spectators see the first player in blue
+	const home = Math.max(0, side)
 	const actors = new Map()
 	const effects = []
 	const wreckPaint = new THREE.MeshLambertMaterial({color: 0x2c2a27})
@@ -110,7 +112,7 @@ export function createActors({scene, camera}, side) {
 		const alive = new Set()
 		for (const u of view.units) {
 			const def = VEHICLES[u.type]
-			const mine = u.owner === side
+			const mine = u.owner === home
 			const actor = ensure(u.id, u.type, {mine, size: def.radius + 0.4}, alive)
 			Object.assign(actor.goal, {x: u.x, z: u.z, rot: u.rot, aim: u.aim})
 			setBar(actor, u.hp / def.hp, selection.has(u.id))
@@ -121,9 +123,9 @@ export function createActors({scene, camera}, side) {
 			showOrder(actor, u, selection.has(u.id))
 		}
 		for (const h of view.hqs) {
-			const mine = h.owner === side
+			const mine = h.owner === home
 			const actor = ensure(h.id, 'hq', {mine, size: SIZES.hq, height: 11}, alive)
-			Object.assign(actor.goal, {x: h.x, z: h.z, rot: mine === (side === 0) ? Math.PI / 2 : -Math.PI / 2, aim: h.aim ?? 0})
+			Object.assign(actor.goal, {x: h.x, z: h.z, rot: h.owner ? -Math.PI / 2 : Math.PI / 2, aim: h.aim ?? 0})
 			setBar(actor, (h.hp ?? HQ.hp) / HQ.hp, h.seen)
 			actor.ring.visible = selection.has(h.id)
 			if (actor.seen !== h.seen) {
@@ -159,7 +161,7 @@ export function createActors({scene, camera}, side) {
 			Object.assign(actors.get(s.id).goal, {x: s.x, z: s.z, y: s.y})
 		}
 		for (const f of view.flights) {
-			const actor = ensure(f.id, 'recon', {mine: f.owner === side, marks: false}, alive)
+			const actor = ensure(f.id, 'recon', {mine: f.owner === home, marks: false}, alive)
 			Object.assign(actor.goal, {x: f.x, z: f.z, y: 16, rot: f.rot})
 		}
 		for (const w of view.wrecks) {
@@ -172,9 +174,10 @@ export function createActors({scene, camera}, side) {
 			}
 			Object.assign(actor.goal, {x: w.x, z: w.z, rot: w.rot, y: -0.15})
 		}
-		for (const m of view.me.machines) {
+		const machines = view.factories ? view.factories.flatMap((me, owner) => me.machines.map(m => [m, owner])) : view.me.machines.map(m => [m, side])
+		for (const [m, owner] of machines) {
 			const {w, h} = footprint(m)
-			const at = factoryToWorld(side, m.x + w / 2, m.y + h / 2)
+			const at = factoryToWorld(owner, m.x + w / 2, m.y + h / 2)
 			alive.add(m.id)
 			if (!actors.has(m.id)) {
 				// Grid columns run along z, rows along x

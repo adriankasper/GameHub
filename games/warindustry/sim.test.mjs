@@ -9,12 +9,18 @@ import {HQ, MACHINES, STRUCTURES, VEHICLES} from './data.js'
 
 const PLAYERS = [{id: 'a'}, {id: 'b'}]
 
+// The three free machines next to each other
+function placeFree(state, id) {
+	;['generator', 'extractor', 'light'].forEach((machine, i) => act(state, id, {type: 'build', machine, x: i * 3, y: 0, turned: false}))
+}
+
 // An empty field without starting units, so nothing random gets in the way
 function setup() {
 	const state = createState(['a', 'b'], 1)
 	state.units = []
 	state.terrain.fill(FIELD)
 	state.blocked.fill(0)
+	placeFree(state, 'a')
 	return state
 }
 
@@ -45,14 +51,14 @@ test('vehicles cross real maps without entering lakes', () => {
 	for (let seed = 0; seed < 8; seed++) {
 		const state = createState(['a', 'b'], seed)
 		const mine = state.units.filter(u => u.owner === 0)
-		order(state, 'a', mine, 'retreat', {x: 80, z: 30})
-		for (let i = 0; i < 450; i++) {
+		order(state, 'a', mine, 'retreat', {x: 160, z: 60})
+		for (let i = 0; i < 800; i++) {
 			run(state, 0.1)
 			for (const u of mine) {
 				assert.notEqual(state.terrain[cellAt(u.x, u.z)], LAKE)
 			}
 		}
-		assert.ok(mine.some(u => near(u, 80, 30, 12)), `seed ${seed}`)
+		assert.ok(mine.some(u => near(u, 160, 60, 12)), `seed ${seed}`)
 	}
 })
 
@@ -119,6 +125,7 @@ test('nothing hidden is sent to the other player', () => {
 	const [, mine] = [state.units.filter(u => u.owner === 0), state.units.filter(u => u.owner === 1)]
 	act(state, 'b', {type: 'plan', site: 's5', kind: 'radio'})
 	state.players[1].ready.push({id: 'secretready', type: 'tank'})
+	placeFree(state, 'b')
 	run(state, 2)
 	const text = JSON.stringify(view(state, 'a'))
 	for (const secret of [...mine.map(u => u.id), ...state.players[1].machines.map(m => m.id), 'secretready']) {
@@ -129,9 +136,7 @@ test('nothing hidden is sent to the other player', () => {
 	assert.ok(!('blocked' in view(state, 'a')) && !('players' in view(state, 'a')))
 	// The unexplored half of the map stays unknown
 	state.time = 0
-	assert.equal(view(state, 'a').terrain[35][110], '0')
-	const spectator = view(state, 'someone')
-	assert.ok(!spectator.units && !spectator.sites && !spectator.terrain && !spectator.me)
+	assert.equal(view(state, 'a').terrain[70][220], '0')
 })
 
 test('an unseen position that changed hands is shown as unknown', () => {
@@ -293,8 +298,8 @@ test('a recon plane reveals an area once', () => {
 
 test('destroying the HQ wins, and both must agree to a rematch', () => {
 	const state = setup()
-	const tanks = Array.from({length: 10}, (_, i) => add(state, 'tank', 0, 70, i * 5 - 22))
-	order(state, 'a', tanks, 'attack', {x: 88, z: 0})
+	const tanks = Array.from({length: 10}, (_, i) => add(state, 'tank', 0, 170, i * 5 - 22))
+	order(state, 'a', tanks, 'attack', {x: 188, z: 0})
 	run(state, 90)
 	assert.equal(state.winner, 0)
 	act(state, 'a', {type: 'rematch'})
@@ -330,4 +335,34 @@ test('cheap vehicles do not starve an expensive one', () => {
 	}
 	run(state, VEHICLES.tank.cost / MACHINES.extractor.income + VEHICLES.tank.time + 2)
 	assert.ok(me.ready.some(r => r.type === 'tank'))
+})
+
+test('the first three machines are free, finished and placed by the player', () => {
+	const state = createState(['a', 'b'], 1)
+	const me = state.players[0]
+	assert.equal(me.machines.length, 0)
+	act(state, 'a', {type: 'build', machine: 'light', x: 5, y: 4, turned: true})
+	assert.deepEqual([me.materials, me.machines[0].built, me.free], [300, 1, ['generator', 'extractor']])
+	act(state, 'a', {type: 'build', machine: 'light', x: 0, y: 0, turned: false})
+	assert.equal(me.materials, 150, 'the second one is paid')
+	act(state, 'a', {type: 'demolish', id: me.machines[0].id})
+	assert.equal(me.materials, 150, 'a free machine is not worth anything')
+})
+
+test('spectators see both sides', () => {
+	const state = createState(['a', 'b'], 3)
+	placeFree(state, 'a')
+	placeFree(state, 'b')
+	state.players[1].ready.push({id: 'r', type: 'tank'})
+	run(state, 2)
+	const seen = view(state, 'someone')
+	assert.equal(seen.units.length, state.units.length)
+	assert.deepEqual(seen.factories.map(f => f.machines.length), [3, 3])
+	assert.equal(seen.factories[1].ready[0].type, 'tank')
+	assert.deepEqual(seen.hqs.map(h => h.hp), [HQ.hp, HQ.hp])
+	// Both players' land, but nothing that neither has explored
+	state.time = 0
+	const {terrain} = view(state, 'someone')
+	assert.ok(terrain[70][15] !== '0' && terrain[70][225] !== '0' && terrain[5][120] === '0')
+	assert.ok(!('factories' in view(state, 'a')))
 })

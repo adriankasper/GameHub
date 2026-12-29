@@ -6,7 +6,7 @@ import {worldToFactory} from './scene.js'
 const PAN = {KeyW: [0, -1], ArrowUp: [0, -1], KeyS: [0, 1], ArrowDown: [0, 1], KeyA: [-1, 0], ArrowLeft: [-1, 0], KeyD: [1, 0], ArrowRight: [1, 0]}
 const COMMANDS = {KeyQ: 'attack', KeyE: 'defend', KeyR: 'retreat', KeyB: 'bombard', KeyM: 'move'}
 
-// game holds what the screen shares: view, selection, tool, act(), select(), setTool(), goHome(), goFactory(), goAlert()
+// game holds what the screen shares: view, selection, tool, act(), select(), setTool(), factories(), goHome(), goFactory(), goAlert(), toggleFly()
 export function createInput(root, world, actors, game) {
 	const canvas = world.renderer.domElement
 	const box = document.createElement('div')
@@ -18,9 +18,10 @@ export function createInput(root, world, actors, game) {
 	const mouse = {x: innerWidth / 2, y: innerHeight / 2}
 	let drag = null
 
-	const own = () => game.view.units.filter(u => u.owner === game.view.side)
+	// Spectators can look at anyone's units, but not order them around
+	const own = () => game.view.units.filter(u => game.spectator || u.owner === game.view.side)
 	const selected = () => own().filter(u => game.selection.has(u.id))
-	const playing = () => game.view.winner === null
+	const playing = () => game.view.winner === null && !game.spectator
 
 	function nearest(list, x, y, limit, height = 1) {
 		let best = null
@@ -40,11 +41,16 @@ export function createInput(root, world, actors, game) {
 
 	function machineAt(x, y) {
 		const at = world.pick(x, y)
-		const cell = at && worldToFactory(game.view.side, at.x, at.z)
-		return cell && game.view.me.machines.find(m => {
-			const {w, h} = footprint(m)
-			return cell.x >= m.x && cell.x < m.x + w && cell.y >= m.y && cell.y < m.y + h
-		})
+		for (const {side, me} of at ? game.factories() : []) {
+			const cell = worldToFactory(side, at.x, at.z)
+			const machine = me.machines.find(m => {
+				const {w, h} = footprint(m)
+				return cell.x >= m.x && cell.x < m.x + w && cell.y >= m.y && cell.y < m.y + h
+			})
+			if (machine) {
+				return machine
+			}
+		}
 	}
 
 	const enemyAt = (x, y) => nearest(game.view.units.filter(u => u.owner !== game.view.side), x, y, Math.max(16, scale() * 2.5)) ??
@@ -96,7 +102,7 @@ export function createInput(root, world, actors, game) {
 			game.select([unit.id], add)
 			return
 		}
-		const thing = siteAt(x, y) ?? nearest(game.view.hqs.filter(h => h.owner === game.view.side), x, y, scale() * 7, 2) ?? machineAt(x, y)
+		const thing = siteAt(x, y) ?? nearest(game.view.hqs.filter(h => game.spectator || h.owner === game.view.side), x, y, scale() * 7, 2) ?? machineAt(x, y)
 		game.select(thing ? [thing.id] : [], false)
 	}
 
@@ -144,7 +150,15 @@ export function createInput(root, world, actors, game) {
 			if (!type || !fits(game.view.me.machines, {type, ...spot})) {
 				return
 			}
+			// Read before building, because the host's view changes at once
+			const free = [...game.view.me.free]
 			game.act({type: 'build', machine: type, ...spot})
+			// Straight on to the next free machine
+			if (free.includes(type) && !keep) {
+				free.splice(free.indexOf(type), 1)
+				game.setTool(free.length ? {type: 'place', machine: free[0], turned: false} : null)
+				return
+			}
 		}
 		if (!keep) {
 			game.setTool(null)
@@ -154,7 +168,10 @@ export function createInput(root, world, actors, game) {
 	function onDown(e) {
 		mouse.x = e.clientX
 		mouse.y = e.clientY
-		if (e.button === 1) {
+		if (world.flying) {
+			e.preventDefault()
+			drag = {turn: true, moved: false}
+		} else if (e.button === 1) {
 			e.preventDefault()
 			drag = {pan: true}
 		} else if (e.button === 2) {
@@ -173,7 +190,10 @@ export function createInput(root, world, actors, game) {
 	function onMove(e) {
 		mouse.x = e.clientX
 		mouse.y = e.clientY
-		if (drag?.pan) {
+		if (drag?.turn) {
+			drag.moved = true
+			world.turn(e.movementX, e.movementY)
+		} else if (drag?.pan) {
 			world.pan(-e.movementX / scale(), -e.movementY / scale())
 		} else if (drag && Math.hypot(mouse.x - drag.x, mouse.y - drag.y) > 6) {
 			box.hidden = false
@@ -185,7 +205,7 @@ export function createInput(root, world, actors, game) {
 	}
 
 	function onUp(e) {
-		if (drag && !drag.pan && e.button === 0) {
+		if (drag && !drag.pan && !drag.moved && e.button === 0) {
 			if (box.hidden) {
 				click(e.clientX, e.clientY, e.shiftKey)
 			} else {
@@ -228,7 +248,9 @@ export function createInput(root, world, actors, game) {
 			}
 		} else if (e.code === 'KeyR' && game.tool?.type === 'place') {
 			game.setTool({...game.tool, turned: !game.tool.turned})
-		} else if (COMMANDS[e.code]) {
+		} else if (e.code === 'KeyC') {
+			game.toggleFly()
+		} else if (!game.spectator && COMMANDS[e.code]) {
 			game.command(COMMANDS[e.code])
 		} else if (e.code === 'KeyV') {
 			game.command('mode')
@@ -253,7 +275,11 @@ export function createInput(root, world, actors, game) {
 	const onBlur = () => keys.clear()
 	const onWheel = e => {
 		e.preventDefault()
-		world.zoom(Math.exp(e.deltaY * 0.001))
+		if (world.flying) {
+			world.flyBy(0, 0, -e.deltaY * 0.08)
+		} else {
+			world.zoom(Math.exp(e.deltaY * 0.001))
+		}
 	}
 	const noMenu = e => e.preventDefault()
 
@@ -269,11 +295,21 @@ export function createInput(root, world, actors, game) {
 
 	return {
 		draw(dt) {
+			const pressed = code => keys.has(code) ? 1 : 0
 			const speed = world.look.distance * 1.1 * dt
 			for (const [key, [x, y]] of Object.entries(PAN)) {
-				if (keys.has(key)) {
+				if (!keys.has(key)) {
+					continue
+				}
+				if (world.flying) {
+					const pace = dt * (pressed('ShiftLeft') ? 170 : 60)
+					world.flyBy(x * pace, 0, -y * pace)
+				} else {
 					world.pan(x * speed, y * speed)
 				}
+			}
+			if (world.flying) {
+				world.flyBy(0, (pressed('KeyE') - pressed('KeyQ')) * dt * (pressed('ShiftLeft') ? 120 : 45), 0)
 			}
 			const machine = game.tool?.type === 'place' ? ghostMachine() : null
 			actors.showGhost(machine, machine && fits(game.view.me.machines, machine))

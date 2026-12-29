@@ -13,6 +13,10 @@ export function createMinimap(canvas, side, fogCanvas, onPick) {
 	land.height = MAP.rows
 	const l = land.getContext('2d')
 	const f = facing(side)
+	// Spectators see the first player in blue
+	const home = Math.max(0, side)
+	// Marks keep their size on the page whatever the map size
+	const k = WIDTH / 264
 
 	const pick = e => {
 		const box = canvas.getBoundingClientRect()
@@ -40,7 +44,8 @@ export function createMinimap(canvas, side, fogCanvas, onPick) {
 			c.imageSmoothingEnabled = false
 			c.drawImage(land, -WIDTH / 2, -DEPTH / 2, WIDTH, DEPTH)
 			c.drawImage(fogCanvas, -WIDTH / 2, -DEPTH / 2, WIDTH, DEPTH)
-			const dot = (x, z, size, colour) => {
+			const dot = (x, z, pixels, colour) => {
+				const size = pixels * k
 				c.fillStyle = colour
 				c.fillRect(x - size / 2, z - size / 2, size, size)
 			}
@@ -50,20 +55,20 @@ export function createMinimap(canvas, side, fogCanvas, onPick) {
 			}
 			for (const h of view.hqs) {
 				dot(h.x, h.z, 14, '#111')
-				dot(h.x, h.z, 11, h.owner === view.side ? '#5b9cf5' : '#ff6b5e')
+				dot(h.x, h.z, 11, h.owner === home ? '#5b9cf5' : '#ff6b5e')
 			}
 			for (const u of view.units) {
-				dot(u.x, u.z, 4, u.owner === view.side ? '#a9d0ff' : '#ff4a3a')
+				dot(u.x, u.z, 4, u.owner === home ? '#a9d0ff' : '#ff4a3a')
 			}
 			if (alert) {
 				c.strokeStyle = '#ffd94a'
-				c.lineWidth = 2
+				c.lineWidth = 2 * k
 				c.beginPath()
-				c.arc(alert.x, alert.z, 5 + performance.now() / 60 % 10, 0, 6.3)
+				c.arc(alert.x, alert.z, (5 + performance.now() / 60 % 10) * k, 0, 6.3)
 				c.stroke()
 			}
 			c.strokeStyle = '#ffffffb0'
-			c.lineWidth = 1
+			c.lineWidth = k
 			const h = look.distance * 0.8
 			const w = h * innerWidth / innerHeight
 			c.strokeRect(look.x - w / 2, look.z - h / 2, w, h)

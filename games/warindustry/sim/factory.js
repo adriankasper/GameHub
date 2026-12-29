@@ -11,7 +11,8 @@ export function createFactory() {
 		supply: 0,
 		usage: 0,
 		ready: [], // finished vehicles waiting to be deployed
-		machines: FACTORY.start.map(m => ({...created(m.type, m.x, m.y), built: 1}))
+		free: [...FACTORY.start], // machines still to be placed for free
+		machines: []
 	}
 }
 
@@ -36,20 +37,29 @@ export const capacity = me =>
 export function place(me, type, x, y, turned) {
 	const def = MACHINES[type]
 	const machine = created(type, x, y, turned)
-	if (!def || me.materials < def.cost || !fits(me.machines, machine)) {
+	const free = me.free.indexOf(type)
+	if (!def || free < 0 && me.materials < def.cost || !fits(me.machines, machine)) {
 		return
 	}
-	me.materials -= def.cost
+	if (free < 0) {
+		me.materials -= def.cost
+	} else {
+		me.free.splice(free, 1)
+		Object.assign(machine, {built: 1, gift: true})
+	}
 	me.machines.push(machine)
 }
 
 // Unused work is paid back
 const refund = machine => machine.paid ? VEHICLES[machine.queue[0].type].cost * (1 - machine.work) : 0
 
+// Nothing was paid for a free machine, so nothing comes back
+export const salvage = machine => machine.gift ? 0 : MACHINES[machine.type].cost * FACTORY.demolishRefund
+
 export function demolish(me, id) {
 	const machine = me.machines.find(m => m.id === id)
 	if (machine) {
-		me.materials += refund(machine) + MACHINES[machine.type].cost * FACTORY.demolishRefund
+		me.materials += refund(machine) + salvage(machine)
 		me.machines.splice(me.machines.indexOf(machine), 1)
 	}
 }

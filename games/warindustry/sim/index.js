@@ -34,7 +34,8 @@ export function createState(seats = [], seed = Math.floor(Math.random() * 1e9)) 
 		shells: [],
 		flights: [],
 		wrecks: [],
-		players: [0, 1].map(() => ({...createFactory(), plans: {}, alerts: {}, known: new Array(CELLS).fill(0), events: [], eventNo: 0}))
+		players: [0, 1].map(() => ({...createFactory(), plans: {}, alerts: {}, known: new Array(CELLS).fill(0), events: [], eventNo: 0})),
+		audience: {events: [], eventNo: 0}
 	}
 	for (const owner of [0, 1]) {
 		RULES.startUnits.forEach((type, i) => spawn(state, owner, type, state.hqs[owner], 14, (i - (RULES.startUnits.length - 1) / 2) * 6))

@@ -1,5 +1,6 @@
 // The panels around the battlefield. Everything here is drawn from the player's own view
 import {FACTORY, HQ, MACHINES, RULES, STRUCTURES, VEHICLES} from '../data.js'
+import {salvage} from '../sim/factory.js'
 
 const BUILD_ORDER = ['extractor', 'generator', 'storage', 'light', 'heavy', 'aircraft']
 const ABOUT = {
@@ -36,20 +37,35 @@ const HELP = `
 		<li><b>Artillery</b> outranges everything and flattens forests, but is nearly blind and slow.</li>
 	</ul>`
 
+const WATCH_HELP = `
+	<h2>Spectating</h2>
+	<p>You see everything either player sees, and both factories.</p>
+	<ul>
+		<li><b>WASD</b>, arrows or middle drag move the camera, the wheel zooms. Click the minimap to jump.</li>
+		<li><b>C</b> switches the free camera on and off. Drag to look around, <b>E</b> and <b>Q</b> go up and down, <b>Shift</b> is faster.</li>
+		<li><b>H</b> and <b>F</b> switch between the HQs and factories, <b>Space</b> goes to the last alert.</li>
+		<li>Click any vehicle, building or machine to see its details.</li>
+	</ul>`
+
 const attribute = action => `data-act='${JSON.stringify(action)}'`
 const button = (label, action, {off = false, on = false, title = ''} = {}) =>
 	`<button ${attribute(action)} title="${title}" class="${on ? 'on' : ''}" ${off ? 'disabled' : ''}>${label}</button>`
 const meter = (share, className = '') => `<div class="wi-meter ${className}"><i style="width:${Math.round(Math.max(0, Math.min(1, share)) * 100)}%"></i></div>`
 const clock = time => `${Math.floor(time / 60)}:${String(Math.floor(time % 60)).padStart(2, '0')}`
 
+// Players choose their own names
+const safe = text => text.replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`)
+
 export function createUI(root, game, {leave, endGame}) {
+	const {spectator} = game
 	const page = document.createElement('div')
-	page.className = 'wi-ui'
+	page.className = spectator ? 'wi-ui spectator' : 'wi-ui'
 	page.innerHTML = `
 		<div class="wi-top"><div class="wi-stats"></div><div class="wi-hqs"><b class="wi-me"></b><span class="wi-score"></span><b class="wi-foe"></b></div>
 			<div class="wi-exit"><button data-act='{"ui":"help"}'>Help</button>${endGame ? `<button data-act='{"ui":"end"}'>Back to lobby</button>` : ''}<button data-act='{"ui":"leave"}'>Leave</button></div></div>
 		<div class="wi-side"></div>
-		<div class="wi-map"><canvas></canvas><div>${button('HQ (H)', {ui: 'home'})}${button('Factory (F)', {ui: 'factory'})}</div></div>
+		<div class="wi-left"></div>
+		<div class="wi-map"><canvas></canvas><div>${button(spectator ? 'HQs (H)' : 'HQ (H)', {ui: 'home'})}${button(spectator ? 'Factories (F)' : 'Factory (F)', {ui: 'factory'})}${spectator ? button('Free camera (C)', {ui: 'fly'}) : ''}</div></div>
 		<div class="wi-panel"></div>
 		<div class="wi-hint"></div>
 		<div class="wi-toasts"></div>
@@ -79,6 +95,8 @@ export function createUI(root, game, {leave, endGame}) {
 			game.goHome()
 		} else if (action.ui === 'factory') {
 			game.goFactory()
+		} else if (action.ui === 'fly') {
+			game.toggleFly()
 		} else if (action.ui === 'command') {
 			game.command(action.name)
 		} else if (action.ui === 'tool') {
@@ -113,7 +131,19 @@ export function createUI(root, game, {leave, endGame}) {
 			<span title="Vehicles on the battlefield">Army <b>${me.army}</b>/${RULES.unitCap}</span>`
 	}
 
-	function production({me}) {
+	// One player's whole economy, for spectators
+	function overview(player) {
+		const me = game.view.factories[player]
+		const machines = Object.entries(count(me.machines.filter(m => !MACHINES[m.type].makes)))
+		const ready = Object.entries(count(me.ready))
+		const list = (items, defs, empty) => `<p>${items.map(([type, n]) => `${n} × ${defs[type].name}`).join('<br>') || empty}</p>`
+		return `<section class="${player ? 'foe' : 'own'}"><h3>${safe(game.names[player])}</h3><div class="wi-numbers">${stats({me})}</div></section>
+			<section><h3>Ready to deploy</h3>${list(ready, VEHICLES, 'Nothing')}</section>
+			${production({me}, true)}
+			<section><h3>Other machines</h3>${list(machines, MACHINES, 'None yet')}</section>`
+	}
+
+	function production({me}, watching = false) {
 		const factories = me.machines.filter(m => MACHINES[m.type].makes)
 		return factories.map(m => {
 			const def = MACHINES[m.type]
@@ -121,9 +151,10 @@ export function createUI(root, game, {leave, endGame}) {
 				return `<section><h3>${def.name}</h3>${meter(Math.round(m.built * 20) / 20, 'build')}</section>`
 			}
 			const state = !m.on ? 'Switched off' : !m.queue.length ? 'Idle' : !m.powered ? 'No power' : m.waiting ? 'Waiting for materials' : ''
-			const queue = m.queue.map((q, i) => `<button ${attribute({type: 'cancel', id: m.id, item: q.id})} title="Cancel" class="wi-chip ${i ? '' : 'on'}">${VEHICLES[q.type].name} ×</button>`).join('')
+			const queue = m.queue.map((q, i) => watching ? `<span class="${i ? '' : 'on'}">${VEHICLES[q.type].name}</span>` :
+				`<button ${attribute({type: 'cancel', id: m.id, item: q.id})} title="Cancel" class="${i ? '' : 'on'}">${VEHICLES[q.type].name} ×</button>`).join('')
 			return `<section><h3 ${attribute({ui: 'select', id: m.id})}>${def.name}<small>${state}</small></h3>
-				<div class="wi-row">${def.makes.map(type => button(`${VEHICLES[type].name}<small>${VEHICLES[type].cost}</small>`, {type: 'queue', id: m.id, vehicle: type}, {off: m.queue.length >= FACTORY.queueLimit, title: `${VEHICLES[type].time} seconds`})).join('')}</div>
+				${watching ? '' : `<div class="wi-row">${def.makes.map(type => button(`${VEHICLES[type].name}<small>${VEHICLES[type].cost}</small>`, {type: 'queue', id: m.id, vehicle: type}, {off: m.queue.length >= FACTORY.queueLimit, title: `${VEHICLES[type].time} seconds`})).join('')}</div>`}
 				${m.queue.length ? meter(Math.round(m.work * 20) / 20) + `<div class="wi-chips">${queue}</div>` : ''}</section>`
 		}).join('')
 	}
@@ -153,6 +184,10 @@ export function createUI(root, game, {leave, endGame}) {
 		const kinds = Object.entries(count(units))
 		const [only] = units
 		const title = units.length === 1 ? `${VEHICLES[only.type].name}<small>${only.hp}/${VEHICLES[only.type].hp}</small>` : kinds.map(([type, n]) => `${n} × ${VEHICLES[type].name}`).join(', ')
+		if (spectator) {
+			const orders = [...new Set(units.map(u => u.order?.type ?? 'waiting'))].join(', ')
+			return `<h3>${title}</h3><p>${only.silent ? 'Silent mode · ' : ''}Orders: ${orders}</p>`
+		}
 		const silent = units.every(u => u.silent)
 		const commands = COMMANDS.map(([name, label, key]) => button(`${label}<small>${key}</small>`, {ui: 'command', name}, {on: game.tool?.order === name}))
 		if (units.some(u => VEHICLES[u.type].weapon?.shell)) {
@@ -165,6 +200,14 @@ export function createUI(root, game, {leave, endGame}) {
 
 	function sitePanel(view, site) {
 		const def = STRUCTURES[site.kind]
+		if (spectator) {
+			if (!def) {
+				return '<h3>Free forward position</h3>'
+			}
+			const share = site.status === 'delivering' ? site.delivered / def.cost : site.status === 'building' ? site.progress : site.hp / def.hp
+			const status = {delivering: `${site.delivered}/${def.cost} delivered`, building: 'under construction', active: `${site.hp}/${def.hp}`}[site.status]
+			return `<h3>${safe(game.names[site.owner])}: ${def.name}<small>${status}</small></h3>${meter(share, site.status === 'active' ? '' : 'build')}`
+		}
 		if (site.side === 'enemy') {
 			return `<h3>Enemy ${def.name.toLowerCase()}<small>${site.status === 'active' ? 'operational' : 'under construction'}</small></h3>${meter(site.hp / def.hp, 'foe')}`
 		}
@@ -192,21 +235,22 @@ export function createUI(root, game, {leave, endGame}) {
 	function machinePanel(machine) {
 		const def = MACHINES[machine.type]
 		const status = machine.built < 1 ? 'under construction' : !machine.on ? 'switched off' : def.power && !machine.powered && (def.income || machine.queue.length) ? 'stopped' : 'working'
-		return `<h3>${def.name}<small>${status}</small></h3><p>${ABOUT[machine.type](def)}</p><div class="wi-row">
+		return `<h3>${def.name}<small>${status}</small></h3><p>${ABOUT[machine.type](def)}</p>${spectator ? '' : `<div class="wi-row">
 			${def.power ? button(machine.on ? 'Switch off' : 'Switch on', {type: 'toggle', id: machine.id}) : ''}
-			${button(`Demolish<small>+${def.cost * FACTORY.demolishRefund}</small>`, {type: 'demolish', id: machine.id})}</div>`
+			${button(`Demolish<small>+${salvage(machine)}</small>`, {type: 'demolish', id: machine.id})}</div>`}`
 	}
 
 	function buildPanel({me}) {
 		return `<h3>Build<small>${FACTORY.cols}×${FACTORY.rows} grid</small></h3><div class="wi-row">${BUILD_ORDER.map(type => {
 			const def = MACHINES[type]
-			return button(`${def.name}<small>${def.cost} · ${def.w}×${def.h}</small>`, {ui: 'tool', tool: {type: 'place', machine: type, turned: false}},
-				{off: me.materials < def.cost, on: game.tool?.machine === type, title: ABOUT[type](def)})
+			const free = me.free.includes(type)
+			return button(`${def.name}<small>${free ? '<b>Free</b>' : def.cost} · ${def.w}×${def.h}</small>`, {ui: 'tool', tool: {type: 'place', machine: type, turned: false}},
+				{off: !free && me.materials < def.cost, on: game.tool?.machine === type, title: ABOUT[type](def)})
 		}).join('')}</div>`
 	}
 
 	function panel(view) {
-		const units = view.units.filter(u => u.owner === view.side && game.selection.has(u.id))
+		const units = view.units.filter(u => (spectator || u.owner === view.side) && game.selection.has(u.id))
 		if (units.length) {
 			return unitPanel(units)
 		}
@@ -214,21 +258,25 @@ export function createUI(root, game, {leave, endGame}) {
 		if (site) {
 			return sitePanel(view, site)
 		}
-		const machine = view.me.machines.find(m => game.selection.has(m.id))
+		const machine = game.factories().flatMap(f => f.me.machines).find(m => game.selection.has(m.id))
 		if (machine) {
 			return machinePanel(machine)
 		}
 		const hq = view.hqs.find(h => game.selection.has(h.id))
 		if (hq) {
-			return `<h3>${HQ.name}<small>${hq.hp}/${HQ.hp}</small></h3>${meter(hq.hp / HQ.hp)}<p>Lose this and the match is over</p>`
+			return `<h3>${HQ.name}<small>${hq.hp}/${HQ.hp}</small></h3>${meter(hq.hp / HQ.hp)}${spectator ? '' : '<p>Lose this and the match is over</p>'}`
 		}
-		return game.inFactory() ? buildPanel(view) : ''
+		return !spectator && game.inFactory() ? buildPanel(view) : ''
 	}
 
 	function hint() {
 		const {tool} = game
+		if (game.world?.flying) {
+			return 'WASD to fly, drag to look around, E and Q for up and down, Shift for speed · C to leave'
+		}
 		if (!tool) {
-			return ''
+			const free = game.view.me?.free.length
+			return free && game.view.winner === null ? `Place your ${free} free machine${free > 1 ? 's' : ''} in the factory (F) to get started` : ''
 		}
 		const text = tool.type === 'place' ? 'Click to build, R to turn, Shift to build several' : tool.type === 'recon' ? 'Click the area to reveal' : TOOL_HINTS[tool.order]
 		return `${text} · Esc to cancel`
@@ -236,20 +284,20 @@ export function createUI(root, game, {leave, endGame}) {
 
 	function modal(view) {
 		if (view.winner === null) {
-			return help ? `${HELP}<div class="wi-row">${button('Close', {ui: 'help'})}</div>` : ''
+			return help ? `${spectator ? WATCH_HELP : HELP}<div class="wi-row">${button('Close', {ui: 'help'})}</div>` : ''
 		}
 		const won = view.winner === view.side
-		const why = view.reason === 'left' ? 'The other player left' : won ? 'The enemy HQ is destroyed' : 'Your HQ was destroyed'
+		const winner = safe(game.names[view.winner])
+		const why = spectator ? `${winner} wins${view.reason === 'left' ? ', the other player left' : ''}` : view.reason === 'left' ? 'The other player left' : won ? 'The enemy HQ is destroyed' : 'Your HQ was destroyed'
 		const voted = view.votes.includes(view.side)
 		const again = view.reason === 'left' || view.side < 0 ? '' : button(voted ? 'Waiting for the other player' : 'Rematch', {type: 'rematch'}, {off: voted})
 		const title = view.side < 0 ? 'Match over' : won ? 'Victory' : 'Defeat'
-		return `<h2>${title}</h2><p>${view.side < 0 ? '' : why}</p><p>Match time ${clock(view.time)}</p>
+		return `<h2>${title}</h2><p>${why}</p><p>Match time ${clock(view.time)}</p>
 			<div class="wi-row">${again}${endGame ? button('Back to lobby', {ui: 'end'}) : ''}${button('Leave', {ui: 'leave'})}</div>`
 	}
 
 	function update() {
 		const {view} = game
-		const spectator = view.side < 0
 		const mine = Math.max(0, view.side)
 		const bar = (hq, foe) => `<span class="${foe ? 'foe' : ''}">${hq.hp === null ? '?' : Math.round(hq.hp / HQ.hp * 100) + '%'}</span>`
 		put('score', `${bar(view.hqs[mine])} <time>${clock(view.time)}</time> ${bar(view.hqs[1 - mine], true)}`)
@@ -257,12 +305,12 @@ export function createUI(root, game, {leave, endGame}) {
 		put('modal', box)
 		$('modal').hidden = !box
 		if (spectator) {
-			put('hint', 'You are spectating. The battlefield stays hidden, so nobody can be helped by accident')
-			$('hint').hidden = false
-			return
+			put('left', overview(0))
+			put('side', overview(1))
+		} else {
+			put('stats', stats(view))
+			put('side', deployment(view) + production(view))
 		}
-		put('stats', stats(view))
-		put('side', deployment(view) + production(view))
 		const info = panel(view)
 		put('panel', info)
 		$('panel').hidden = !info
@@ -278,9 +326,6 @@ export function createUI(root, game, {leave, endGame}) {
 			// textContent, because players choose their own names
 			$('me').textContent = own
 			$('foe').textContent = foe
-		},
-		spectate() {
-			page.classList.add('spectator')
 		},
 		toast(text, tone) {
 			const node = document.createElement('div')
