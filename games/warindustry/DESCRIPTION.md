@@ -220,8 +220,9 @@ Forward positions are predefined locations on the battlefield.
 - They start neutral and undiscovered.
 - A player must discover a position before sending a supply truck to it.
 - Players can construct infrastructure at these locations by delivering resources.
+- Every finished structure also earns its owner materials over time, without needing power.
 - Forward positions can be destroyed by enemy attacks.
-- When a forward position is destroyed, it becomes neutral again.
+- When a forward position is destroyed, it becomes neutral again and stops earning materials.
 - Either player can subsequently construct infrastructure at that location.
 
 ### Construction process
@@ -323,7 +324,8 @@ The game should maintain consistent gameplay and combat outcomes for both player
 - Advanced machines and units require more resources.
 - Production speed depends on the number and type of machines.
 - Factory space is limited to encourage different production strategies.
-- Forward positions provide strategic advantages and encourage players to fight over territory.
+- Forward positions provide strategic advantages and materials, and encourage players to fight over territory.
+- Building only resource extractors should not be the best strategy.
 - No single unit or factory layout should be universally optimal.
 - Offensive, defensive, reconnaissance and logistical strategies should all be viable.
 
@@ -333,7 +335,7 @@ The game should maintain consistent gameplay and combat outcomes for both player
 
 1. **Factory strategy matters:** Players should be able to build different factory layouts that support different military strategies.
 2. **Information matters:** Vision, fog of war and forest concealment should create opportunities for reconnaissance and ambushes.
-3. **Territory matters:** Forward positions should provide meaningful advantages and encourage fighting across the battlefield.
+3. **Territory matters:** Forward positions should provide meaningful advantages, including income, and encourage fighting across the battlefield.
 4. **Logistics matter:** Supply trucks should be important for establishing and maintaining forward infrastructure.
 5. **Every unit has a purpose:** Units should have distinct strengths, weaknesses and tactical uses.
 6. **Randomness creates replayability:** Battlefield generation should create different strategic situations in every match.
@@ -357,7 +359,7 @@ The goal is to create an economy where players must balance resource generation,
 
 ## Material Production
 
-Materials are generated inside the factory using resource extractors.
+Materials come from two sources: resource extractors inside the factory, and forward positions on the battlefield.
 
 ### Resource extractor
 - Automatically generates materials over time.
@@ -365,15 +367,25 @@ Materials are generated inside the factory using resource extractors.
 - Requires power to operate.
 - Additional extractors increase material income.
 - Has a construction cost and takes time to build.
+- Each further extractor costs more than the last. The free starting extractor does not count.
+- Demolishing a bought extractor refunds part of the price paid for it and makes the next one cheaper again.
 
-Players can construct multiple extractors to increase their income.
+Players can construct multiple extractors to increase their income, but the rising price makes each one a worse investment than the last.
+
+### Forward position income
+- Every finished structure on a forward position earns the same amount, whatever its type.
+- Needs no power and no factory space.
+- Earns nothing while it is waiting for supplies or under construction.
+- Stops when the structure is destroyed.
+
+Growing beyond a few extractors should mean taking and holding territory, which the opponent can attack.
 
 Materials accumulate in a shared factory storage.
 
 ### Storage
-- All materials are stored in the main factory.
+- All materials are stored in the main factory, including those earned by forward positions.
 - Machines and vehicles automatically consume materials when construction or production begins.
-- Storage has a maximum capacity.
+- Storage has a maximum capacity. Nothing is earned while it is full.
 - Players cannot spend materials they do not have.
 - Storage capacity can be increased by constructing storage machines.
 
@@ -410,6 +422,7 @@ Players can construct different machines on their factory grid.
 ### Resource extractor
 - Generates materials over time.
 - Consumes power.
+- Costs more for each one already bought.
 
 ### Light vehicle factory
 - Produces jeeps and supply trucks.
@@ -479,9 +492,14 @@ There should be multiple viable approaches to factory building.
 
 ### Economic expansion
 - Prioritize resource extractors and storage.
-- Generate more materials over time.
+- Generate more materials over time, with rising costs for each further extractor.
 - Expand military production later.
 - Stronger long-term economy, but weaker early military presence.
+
+### Territorial expansion
+- Build few extractors and send supply trucks to forward positions early.
+- Earn materials without using power or factory space.
+- The income is spread across the battlefield and has to be defended.
 
 ### Light vehicle production
 - Prioritize light vehicle factories.
@@ -503,10 +521,11 @@ These strategies should have meaningful trade-offs rather than one strategy simp
 
 ## Important Economy Rules
 
-- Materials are generated passively by resource extractors.
+- Materials are generated passively by resource extractors and finished forward positions.
+- Each further resource extractor costs more than the last.
 - Power is generated by power generators.
 - Machines occupy limited factory grid space.
-- Machines require power to operate.
+- Machines require power to operate. Forward positions do not.
 - Materials are consumed by construction and vehicle production.
 - Supply trucks consume materials and transport them to forward positions.
 - Supply trucks despawn after successful delivery.
@@ -526,9 +545,9 @@ All numerical game balance values should be determined during development and pl
 This includes:
 - Vehicle health, damage, movement speed, vision and attack ranges.
 - Weapon reload times and artillery accuracy.
-- Resource generation rates.
+- Resource generation rates of extractors and forward positions.
 - Power generation and consumption.
-- Machine construction costs and production times.
+- Machine construction costs and production times, including the price increase per extractor.
 - Vehicle costs and production times.
 - Supply truck carrying capacity and movement speed.
 - Forward structure resource requirements and construction times.

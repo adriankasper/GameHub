@@ -1,6 +1,6 @@
 // The panels around the battlefield. Everything here is drawn from the player's own view
 import {FACTORY, HQ, MACHINES, RULES, STRUCTURES, VEHICLES} from '../data.js'
-import {salvage} from '../sim/factory.js'
+import {price, salvage} from '../sim/factory.js'
 
 const BUILD_ORDER = ['extractor', 'generator', 'storage', 'light', 'heavy', 'aircraft']
 const ABOUT = {
@@ -14,6 +14,7 @@ const ABOUT = {
 	radio: () => 'Sees very far, but not into forests',
 	depot: () => 'Deploy vehicles from here'
 }
+const EARNS = `+${RULES.positionIncome} materials/s`
 const SITE_TITLES = {neutral: 'Free forward position', unknown: 'Forward position, not in sight', enemy: 'Enemy position', mine: ''}
 const COMMANDS = [['attack', 'Attack', 'Q'], ['move', 'Move', 'M'], ['defend', 'Defend', 'E'], ['retreat', 'Retreat', 'R'], ['stop', 'Stop', 'X']]
 const TOOL_HINTS = {
@@ -33,6 +34,7 @@ const HELP = `
 		<li><b>WASD</b>, arrows or middle drag move the camera, the wheel zooms. <b>F</b> factory, <b>H</b> HQ, <b>Space</b> last alert.</li>
 		<li><b>Shift+1-9</b> saves a group, <b>1-9</b> selects it. Double click selects all of a kind.</li>
 		<li>Select a <b>forward position</b>, choose a building and send supply trucks. Each carries ${VEHICLES.truck.cargo} materials.</li>
+		<li>Every finished forward position earns <b>${EARNS}</b> without power. Each further extractor costs ${MACHINES.extractor.costStep} more than the last.</li>
 		<li><b>Forests</b> hide vehicles until an enemy almost touches them. Firing gives them away, so use silent mode for ambushes.</li>
 		<li><b>Artillery</b> outranges everything and flattens forests, but is nearly blind and slow.</li>
 	</ul>`
@@ -62,7 +64,7 @@ export function createUI(root, game, {leave, endGame}) {
 	page.className = spectator ? 'wi-ui spectator' : 'wi-ui'
 	page.innerHTML = `
 		<div class="wi-top"><div class="wi-stats"></div><div class="wi-hqs"><b class="wi-me"></b><span class="wi-score"></span><b class="wi-foe"></b></div>
-			<div class="wi-exit"><button data-act='{"ui":"help"}'>Help</button>${endGame ? `<button data-act='{"ui":"end"}'>Back to lobby</button>` : ''}<button data-act='{"ui":"leave"}'>Leave</button></div></div>
+			<div class="wi-exit"><label class="wi-volume" title="Sound volume">🔊<input type="range" min="0" max="1" step="0.05" aria-label="Sound volume"></label><button data-act='{"ui":"help"}'>Help</button>${endGame ? `<button data-act='{"ui":"end"}'>Back to lobby</button>` : ''}<button data-act='{"ui":"leave"}'>Leave</button></div></div>
 		<div class="wi-side"></div>
 		<div class="wi-left"></div>
 		<div class="wi-map"><canvas></canvas><div>${button(spectator ? 'HQs (H)' : 'HQ (H)', {ui: 'home'})}${button(spectator ? 'Factories (F)' : 'Factory (F)', {ui: 'factory'})}${spectator ? button('Free camera (C)', {ui: 'fly'}) : ''}</div></div>
@@ -126,7 +128,8 @@ export function createUI(root, game, {leave, endGame}) {
 
 	function stats({me}) {
 		const short = me.usage > me.supply
-		return `<span title="Materials in storage">Materials <b>${me.materials}</b>/${me.capacity}</span>
+		const income = me.materials >= me.capacity ? 'full' : `+${me.income}/s`
+		return `<span title="Materials in storage, and what extractors and forward positions earn">Materials <b>${me.materials}</b>/${me.capacity} <small>${income}</small></span>
 			<span title="Power used and generated" class="${short ? 'bad' : ''}">Power <b>${me.usage}</b>/${me.supply}</span>
 			<span title="Vehicles on the battlefield">Army <b>${me.army}</b>/${RULES.unitCap}</span>`
 	}
@@ -213,7 +216,7 @@ export function createUI(root, game, {leave, endGame}) {
 		}
 		if (site.side === 'mine' && site.status === 'active') {
 			const deploy = site.kind === 'depot' ? `<div class="wi-row">${button('Deploy vehicles here', {ui: 'point', id: site.id}, {on: game.point === site.id})}</div>` : ''
-			return `<h3>${def.name}<small>${site.hp}/${def.hp}</small></h3>${meter(site.hp / def.hp)}${deploy}`
+			return `<h3>${def.name}<small>${site.hp}/${def.hp}</small></h3>${meter(site.hp / def.hp)}<p>${EARNS}</p>${deploy}`
 		}
 		if (site.side === 'mine' && site.status === 'building') {
 			return `<h3>${def.name}<small>under construction</small></h3>${meter(site.progress, 'build')}`
@@ -227,7 +230,7 @@ export function createUI(root, game, {leave, endGame}) {
 		const choices = site.kind ? '' : `<div class="wi-row">${Object.entries(STRUCTURES).map(([id, s]) =>
 			button(`${s.name}<small>${s.cost}</small>`, {type: 'plan', site: site.id, kind: id}, {on: kind === id, title: ABOUT[id]()})).join('')}</div>`
 		return `<h3>${site.kind ? `${def.name}<small>${delivered}/${cost} delivered</small>` : SITE_TITLES[site.side]}</h3>${choices}
-			${site.kind ? meter(delivered / cost, 'build') : `<p>${ABOUT[kind]()}</p>`}
+			${site.kind ? meter(delivered / cost, 'build') : `<p>${ABOUT[kind]()} · ${EARNS} once built</p>`}
 			<div class="wi-row">${button(`Send supply truck<small>${trucks} ready</small>`, {type: 'deploy', id: truck?.id, point: 'base', site: site.id}, {off: !truck || view.me.materials < VEHICLES.truck.cargo})}
 			<p>${loads} more load${loads === 1 ? '' : 's'} of ${VEHICLES.truck.cargo} needed</p></div>`
 	}
@@ -243,9 +246,10 @@ export function createUI(root, game, {leave, endGame}) {
 	function buildPanel({me}) {
 		return `<h3>Build<small>${FACTORY.cols}×${FACTORY.rows} grid</small></h3><div class="wi-row">${BUILD_ORDER.map(type => {
 			const def = MACHINES[type]
-			const free = me.free.includes(type)
-			return button(`${def.name}<small>${free ? '<b>Free</b>' : def.cost} · ${def.w}×${def.h}</small>`, {ui: 'tool', tool: {type: 'place', machine: type, turned: false}},
-				{off: !free && me.materials < def.cost, on: game.tool?.machine === type, title: ABOUT[type](def)})
+			const cost = price(me, type)
+			const title = cost > me.capacity ? 'Costs more than you can store. Build a storage facility first' : ABOUT[type](def)
+			return button(`${def.name}<small>${cost || '<b>Free</b>'} · ${def.w}×${def.h}</small>`, {ui: 'tool', tool: {type: 'place', machine: type, turned: false}},
+				{off: me.materials < cost, on: game.tool?.machine === type, title})
 		}).join('')}</div>`
 	}
 
@@ -322,6 +326,13 @@ export function createUI(root, game, {leave, endGame}) {
 	return {
 		update,
 		map: $('map').querySelector('canvas'),
+		volume(value, change) {
+			const slider = $('volume').querySelector('input')
+			slider.value = value
+			slider.addEventListener('input', () => change(+slider.value))
+			// Otherwise the arrow keys would move the slider along with the camera
+			slider.addEventListener('change', () => slider.blur())
+		},
 		names(own, foe) {
 			// textContent, because players choose their own names
 			$('me').textContent = own

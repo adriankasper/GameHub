@@ -1,11 +1,26 @@
 // What one person is allowed to know. This is all that ever leaves the host, so nothing hidden may be added to a player's view.
 // Spectators see everything
 import {MAP} from '../data.js'
-import {capacity} from './factory.js'
+import {capacity, income} from './factory.js'
 import {seesGround, viewers} from './vision.js'
 
-// Explored terrain is sent a few rows at a time. 11 doesn't divide the 10 updates a second, so every row gets its turn
-const PARTS = 11
+// Explored terrain is sent whole to someone new, then a few rows at a time
+const PARTS = 10
+const WHOLE = 10
+// How many views each person got per match. Not part of the match itself, so it's kept outside the state.
+// Counting views instead of using the clock means uneven browser timers can't skip the same rows forever
+const sent = new WeakMap()
+
+function countView(state, playerId) {
+	if (sent.get(state)?.round !== state.round) {
+		sent.set(state, {round: state.round, views: new Map()})
+	}
+	const {views} = sent.get(state)
+	const n = views.get(playerId) ?? 0
+	views.set(playerId, n + 1)
+	return n
+}
+
 const short = n => Math.round(n * 100) / 100
 
 function unitView(unit, mine) {
@@ -37,11 +52,11 @@ function shellView(shell) {
 	}
 }
 
-function terrainRows(state, known) {
+function terrainRows(known, n) {
 	const rows = {}
 	for (let r = 0; r < MAP.rows; r++) {
-		// Everything at once in the first seconds, so the match doesn't open on a half drawn map
-		if (state.time < 1 || r % PARTS === state.step % PARTS) {
+		// The first few are whole, because a page that is still loading can miss one
+		if (n < WHOLE || r % PARTS === n % PARTS) {
 			rows[r] = known.slice(r * MAP.cols, (r + 1) * MAP.cols).join('')
 		}
 	}
@@ -53,6 +68,7 @@ function factoryView(state, player) {
 	return {
 		materials: Math.floor(me.materials),
 		capacity: capacity(me),
+		income: income(state, player),
 		supply: me.supply,
 		usage: me.usage,
 		free: me.free,
@@ -70,7 +86,7 @@ const wreckView = ({id, type, x, z, rot}) => ({id, type, x: short(x), z: short(z
 
 // Both sides at once: both armies and factories, and all land that either player has seen.
 // Sites are described from the first player's side, so mine and enemy tell the two apart
-function spectatorView(state, shared) {
+function spectatorView(state, shared, n) {
 	const [a, b] = state.players
 	const known = state.terrain.map((type, i) => a.known[i] || b.known[i] ? type + 1 : 0)
 	return {
@@ -81,7 +97,7 @@ function spectatorView(state, shared) {
 		shells: state.shells.map(s => ({...shellView(s), mine: s.owner === 0})),
 		flights: state.flights.map(f => flightView(f, true)),
 		wrecks: state.wrecks.map(wreckView),
-		terrain: terrainRows(state, known),
+		terrain: terrainRows(known, n),
 		events: state.audience.events,
 		factories: [factoryView(state, 0), factoryView(state, 1)]
 	}
@@ -89,13 +105,14 @@ function spectatorView(state, shared) {
 
 export function view(state, playerId) {
 	const player = state.ids.indexOf(playerId)
+	const n = countView(state, playerId)
 	const over = state.winner !== null
 	const shared = {
 		side: player, ids: state.ids, round: state.round, time: short(state.time), winner: state.winner, reason: state.reason, votes: state.votes,
 		practice: !state.ids[1]
 	}
 	if (player < 0) {
-		return spectatorView(state, shared)
+		return spectatorView(state, shared, n)
 	}
 	const eyes = viewers(state, player)
 	const visible = (x, z) => over || seesGround(eyes, x, z)
@@ -107,7 +124,7 @@ export function view(state, playerId) {
 		shells: state.shells.map(s => ({...shellView(s), mine: s.owner === player})).filter(s => s.mine || visible(s.x, s.z)),
 		flights: state.flights.filter(f => f.owner === player || visible(f.x, f.z)).map(f => flightView(f, f.owner === player)),
 		wrecks: state.wrecks.filter(w => visible(w.x, w.z)).map(wreckView),
-		terrain: terrainRows(state, state.players[player].known),
+		terrain: terrainRows(state.players[player].known, n),
 		events: state.players[player].events,
 		me: factoryView(state, player)
 	}

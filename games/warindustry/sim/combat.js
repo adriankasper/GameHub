@@ -109,7 +109,9 @@ function fire(state, shooter, weapon, point, target) {
 		const from = sees(shooter) ? [shooter.x, shooter.z] : null
 		const to = target && !weapon.shell && sees(target) ? [target.x, target.z] : null
 		if (from || to) {
-			tell(state, player, {type: 'shot', from, to, heavy: weapon.damage > 20})
+			// What fired is only told to those who see it
+			const by = from ? shooter.type ?? shooter.kind ?? 'hq' : null
+			tell(state, player, {type: 'shot', from, to, by, heavy: weapon.damage > 20})
 		}
 	}
 }
@@ -135,8 +137,10 @@ export function stepShells(state, dt) {
 		}
 		const at = {x: shell.tx, z: shell.tz}
 		for (const player of [0, 1, SPECTATORS]) {
-			if (player === SPECTATORS || player === shell.owner || seesGround(viewers(state, player), at.x, at.z)) {
-				tell(state, player, {type: 'boom', ...at, size: 5})
+			const sees = player === SPECTATORS || seesGround(viewers(state, player), at.x, at.z)
+			if (sees || player === shell.owner) {
+				// The owner sees their shell land in the fog, but can't hear it
+				tell(state, player, {type: 'boom', ...at, size: 5, unseen: !sees})
 			}
 		}
 		eachCellNear(at.x, at.z, clears, i => {

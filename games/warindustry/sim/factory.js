@@ -1,5 +1,5 @@
 // One player's factory: machines, power, materials and production. The enemy can't touch any of it
-import {FACTORY, MACHINES, VEHICLES} from '../data.js'
+import {FACTORY, MACHINES, RULES, VEHICLES} from '../data.js'
 import {makeId} from './combat.js'
 import {tell} from './events.js'
 
@@ -34,18 +34,21 @@ export function fits(machines, machine) {
 export const capacity = me =>
 	me.machines.reduce((sum, m) => sum + (m.built >= 1 ? MACHINES[m.type].storage ?? 0 : 0), FACTORY.storage)
 
+// Free machines don't make the next one more expensive
+export function price(me, type) {
+	const {cost, costStep = 0} = MACHINES[type]
+	return me.free.includes(type) ? 0 : cost + costStep * me.machines.filter(m => m.type === type && m.cost).length
+}
+
 export function place(me, type, x, y, turned) {
-	const def = MACHINES[type]
-	const machine = created(type, x, y, turned)
-	const free = me.free.indexOf(type)
-	if (!def || free < 0 && me.materials < def.cost || !fits(me.machines, machine)) {
+	const machine = {...created(type, x, y, turned), cost: price(me, type)}
+	if (me.materials < machine.cost || !fits(me.machines, machine)) {
 		return
 	}
-	if (free < 0) {
-		me.materials -= def.cost
-	} else {
-		me.free.splice(free, 1)
-		Object.assign(machine, {built: 1, gift: true})
+	me.materials -= machine.cost
+	if (!machine.cost) {
+		me.free.splice(me.free.indexOf(type), 1)
+		machine.built = 1
 	}
 	me.machines.push(machine)
 }
@@ -53,8 +56,14 @@ export function place(me, type, x, y, turned) {
 // Unused work is paid back
 const refund = machine => machine.paid ? VEHICLES[machine.queue[0].type].cost * (1 - machine.work) : 0
 
-// Nothing was paid for a free machine, so nothing comes back
-export const salvage = machine => machine.gift ? 0 : MACHINES[machine.type].cost * FACTORY.demolishRefund
+// Depends on what was really paid, so a free machine gives nothing back
+export const salvage = machine => Math.floor(machine.cost * FACTORY.demolishRefund)
+
+const positionIncome = (state, player) => state.sites.filter(s => s.owner === player && s.status === 'active').length * RULES.positionIncome
+
+// Materials per second right now
+export const income = (state, player) =>
+	state.players[player].machines.reduce((sum, m) => sum + (m.powered ? MACHINES[m.type].income ?? 0 : 0), positionIncome(state, player))
 
 export function demolish(me, id) {
 	const machine = me.machines.find(m => m.id === id)
@@ -106,6 +115,14 @@ function reservedBefore(me, machine) {
 	return others.reduce((sum, m) => sum + VEHICLES[m.queue[0].type].cost, 0)
 }
 
+// A refund may go over the limit, but nothing is earned until it is spent
+function earn(me, amount) {
+	const limit = capacity(me)
+	if (me.materials < limit) {
+		me.materials = Math.min(limit, me.materials + amount)
+	}
+}
+
 export function stepFactory(state, player, dt) {
 	const me = state.players[player]
 	for (const m of me.machines) {
@@ -115,6 +132,7 @@ export function stepFactory(state, player, dt) {
 	}
 	me.supply = me.machines.reduce((sum, m) => sum + (m.built >= 1 ? MACHINES[m.type].supply ?? 0 : 0), 0)
 	me.usage = 0
+	earn(me, positionIncome(state, player) * dt)
 	let left = me.supply
 	// Oldest first, so when power runs out it's the newest machines that stop
 	for (const m of me.machines) {
@@ -128,7 +146,7 @@ export function stepFactory(state, player, dt) {
 		}
 		left -= def.power
 		if (def.income) {
-			me.materials = Math.min(capacity(me), me.materials + def.income * dt)
+			earn(me, def.income * dt)
 			continue
 		}
 		const {type} = m.queue[0]

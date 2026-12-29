@@ -6,6 +6,7 @@ import {createActors} from './actors.js'
 import {createFog} from './fog.js'
 import {createInput} from './input.js'
 import {createMinimap} from './minimap.js'
+import {createSound} from './sound.js'
 import {createUI} from './ui.js'
 
 export function mount(el, {state, players, send, leave, endGame}) {
@@ -40,6 +41,8 @@ export function mount(el, {state, players, send, leave, endGame}) {
 
 	const world = createScene(root, side)
 	const actors = createActors(world, side)
+	const sound = createSound(world)
+	ui.volume(sound.volume, sound.setVolume)
 	const fog = createFog(world.fogCanvas)
 	const known = new Array(CELLS).fill(0)
 	const minimap = createMinimap(ui.map, side, world.fogCanvas, (x, z) => world.goTo(x, z))
@@ -169,10 +172,12 @@ export function mount(el, {state, players, send, leave, endGame}) {
 				}
 			} else {
 				actors.play(event)
+				sound.play(event)
 			}
 		}
 		fog.look(next)
 		actors.sync(next, game.selection)
+		sound.update(next, game.factories())
 		ui.update()
 	}
 
@@ -213,10 +218,11 @@ export function mount(el, {state, players, send, leave, endGame}) {
 			removeEventListener('resize', world.resize)
 			input.destroy()
 			actors.reset()
+			sound.destroy()
 			world.destroy()
 			root.remove()
 		},
 		// Handy in the console. Holds nothing the player can't already see
-		debug: Object.assign(game, {world, known})
+		debug: Object.assign(game, {world, known, sound})
 	}
 }

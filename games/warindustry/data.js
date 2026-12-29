@@ -14,6 +14,7 @@ export const RULES = {
 	engageExtra: 12, // how far beyond weapon range Attack goes after an enemy
 	defendLeash: 12, // how far Defend strays from its post
 	deliverRange: 8,
+	positionIncome: 1, // materials per second for each finished forward position, needs no power
 	startUnits: ['jeep', 'jeep']
 }
 
@@ -65,9 +66,10 @@ export const FACTORY = {
 	start: ['generator', 'extractor', 'light']
 }
 
+// costStep: how much more each further one costs. Without it, building only extractors first always won
 export const MACHINES = {
 	generator: {name: 'Power generator', cost: 100, time: 10, w: 2, h: 2, supply: 10},
-	extractor: {name: 'Resource extractor', cost: 150, time: 15, w: 2, h: 2, power: 3, income: 1.5},
+	extractor: {name: 'Resource extractor', cost: 150, costStep: 75, time: 15, w: 2, h: 2, power: 3, income: 1.5},
 	storage: {name: 'Storage facility', cost: 100, time: 10, w: 2, h: 2, storage: 500},
 	light: {name: 'Light vehicle factory', cost: 150, time: 15, w: 3, h: 2, power: 3, makes: ['jeep', 'truck']},
 	heavy: {name: 'Heavy vehicle factory', cost: 300, time: 25, w: 3, h: 3, power: 6, makes: ['tank', 'artillery']},

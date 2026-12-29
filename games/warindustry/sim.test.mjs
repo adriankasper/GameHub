@@ -4,8 +4,8 @@ import {createState, onAction, tick} from './sim/index.js'
 import {view} from './sim/view.js'
 import {createUnit} from './sim/units.js'
 import {updateVision} from './sim/vision.js'
-import {FIELD, FOREST, LAKE, cellAt} from './sim/grid.js'
-import {HQ, MACHINES, STRUCTURES, VEHICLES} from './data.js'
+import {CELLS, FIELD, FOREST, LAKE, cellAt} from './sim/grid.js'
+import {HQ, MACHINES, RULES, STRUCTURES, VEHICLES} from './data.js'
 
 const PLAYERS = [{id: 'a'}, {id: 'b'}]
 
@@ -135,7 +135,6 @@ test('nothing hidden is sent to the other player', () => {
 	assert.ok(view(state, 'a').sites.length < 9)
 	assert.ok(!('blocked' in view(state, 'a')) && !('players' in view(state, 'a')))
 	// The unexplored half of the map stays unknown
-	state.time = 0
 	assert.equal(view(state, 'a').terrain[70][220], '0')
 })
 
@@ -221,7 +220,7 @@ test('power runs out for the newest machine first', () => {
 	act(state, 'a', {type: 'build', machine: 'extractor', x: 3, y: 4, turned: false})
 	act(state, 'a', {type: 'build', machine: 'extractor', x: 3, y: 5, turned: false})
 	assert.equal(me.machines.length, 5, 'overlapping machines are refused')
-	assert.equal(me.materials, 150)
+	assert.equal(me.materials, 75)
 	run(state, 16)
 	const light = me.machines.find(m => m.type === 'light')
 	act(state, 'a', {type: 'queue', id: light.id, vehicle: 'jeep'})
@@ -361,8 +360,131 @@ test('spectators see both sides', () => {
 	assert.equal(seen.factories[1].ready[0].type, 'tank')
 	assert.deepEqual(seen.hqs.map(h => h.hp), [HQ.hp, HQ.hp])
 	// Both players' land, but nothing that neither has explored
-	state.time = 0
 	const {terrain} = view(state, 'someone')
 	assert.ok(terrain[70][15] !== '0' && terrain[70][225] !== '0' && terrain[5][120] === '0')
 	assert.ok(!('factories' in view(state, 'a')))
+})
+
+test('a late spectator gets all discovered land at once', () => {
+	const state = createState(['a', 'b'], 1)
+	order(state, 'a', state.units.filter(u => u.owner === 0), 'retreat', {x: 0, z: 0})
+	run(state, 40)
+	const [a, b] = state.players
+	const {terrain} = view(state, 'late')
+	const seen = Object.values(terrain).join('')
+	assert.equal(seen.length, CELLS)
+	for (let i = 0; i < CELLS; i++) {
+		assert.equal(seen[i] !== '0', !!(a.known[i] || b.known[i]))
+	}
+})
+
+test('uneven timers never leave rows of land out', () => {
+	for (const ms of [100, 109.4, 110, 1000]) {
+		const state = createState(['a', 'b'], 1)
+		// Even if every whole map got lost
+		for (let i = 0; i < 10; i++) {
+			view(state, 'late')
+		}
+		const rows = new Set()
+		for (let i = 0; i < 10; i++) {
+			tick(state, ms / 1000, PLAYERS)
+			Object.keys(view(state, 'late').terrain).forEach(r => rows.add(r))
+		}
+		assert.equal(rows.size, 140, `${ms} ms`)
+	}
+})
+
+test('each further extractor costs more, and demolishing pays back half of its own price', () => {
+	const state = setup()
+	const me = state.players[0]
+	me.materials = 450
+	const {cost, costStep} = MACHINES.extractor
+	act(state, 'a', {type: 'build', machine: 'extractor', x: 0, y: 4, turned: false})
+	assert.equal(me.materials, 450 - cost, 'the free one does not count')
+	act(state, 'a', {type: 'build', machine: 'extractor', x: 3, y: 4, turned: false})
+	assert.equal(me.materials, 450 - 2 * cost - costStep)
+	act(state, 'a', {type: 'build', machine: 'extractor', x: 6, y: 4, turned: false})
+	assert.equal(me.machines.length, 5, 'the third one is too expensive now')
+	act(state, 'a', {type: 'demolish', id: me.machines.at(-1).id})
+	assert.equal(me.materials, 450 - 2 * cost - costStep + Math.floor((cost + costStep) / 2))
+})
+
+test('finished forward positions earn materials without power', () => {
+	const state = setup()
+	const [me, foe] = state.players
+	me.machines = []
+	const site = state.sites[1]
+	Object.assign(site, {owner: 0, kind: 'turret', status: 'building', hp: 200})
+	run(state, 10)
+	assert.equal(me.materials, 300, 'not while it is being built')
+	site.status = 'active'
+	run(state, 10)
+	assert.ok(Math.abs(me.materials - 300 - 10 * RULES.positionIncome) < 0.01)
+	assert.equal(foe.materials, 300)
+	assert.equal(view(state, 'a').me.income, RULES.positionIncome)
+	// Never past the storage limit, but a refund that went over it isn't lost
+	me.materials = 499.99
+	run(state, 1)
+	assert.equal(me.materials, 500)
+	me.materials = 600
+	run(state, 1)
+	assert.equal(me.materials, 600)
+})
+
+test('shots and explosions are only heard by those who see them', () => {
+	const state = setup()
+	const heard = player => state.players[player].events.filter(e => e.type === 'shot')
+	// The artillery outranges the tank's sight, the jeep spots for it
+	const gun = add(state, 'artillery', 0, -60, 0)
+	add(state, 'jeep', 0, -25, 0).silent = true
+	const tank = add(state, 'tank', 1, 0, 0)
+	tank.silent = true
+	order(state, 'a', [gun], 'focus', {target: tank.id})
+	updateVision(state)
+	order(state, 'a', [gun], 'focus', {target: tank.id})
+	for (let i = 0; i < 100 && !heard(0).length; i++) {
+		tick(state, 0.1, PLAYERS)
+	}
+	assert.equal(heard(0)[0].by, 'artillery')
+	assert.equal(heard(1).length, 0, 'the target never learns about the shot')
+
+	// Bombarding the fog: visible to the owner, but marked as out of earshot
+	const blind = setup()
+	const lone = add(blind, 'artillery', 0, -60, 0)
+	order(blind, 'a', [lone], 'bombard', {x: 0, z: 0})
+	const booms = player => blind.players[player].events.filter(e => e.type === 'boom')
+	for (let i = 0; i < 200 && !booms(0).length; i++) {
+		tick(blind, 0.1, PLAYERS)
+	}
+	assert.equal(booms(0)[0].unseen, true)
+	assert.equal(booms(1).length, 0)
+})
+
+test('a landing shell is heard by everyone who sees the spot', () => {
+	const state = setup()
+	const gun = add(state, 'artillery', 0, -60, 0)
+	add(state, 'truck', 1, 5, 8)
+	order(state, 'a', [gun], 'bombard', {x: 0, z: 0})
+	const booms = player => state.players[player].events.filter(e => e.type === 'boom')
+	for (let i = 0; i < 200 && !booms(1).length; i++) {
+		tick(state, 0.1, PLAYERS)
+	}
+	assert.equal(booms(1)[0].unseen, false, 'without seeing the artillery')
+	assert.equal(state.players[1].events.filter(e => e.type === 'shot').length, 0)
+	assert.equal(booms(0)[0].unseen, true, 'the owner has nobody there')
+})
+
+test('a hit from out of sight does not tell what fired', () => {
+	const state = setup()
+	// A tank sees further than a truck
+	const tank = add(state, 'tank', 0, 0, 0)
+	const truck = add(state, 'truck', 1, 17, 0)
+	updateVision(state)
+	assert.deepEqual([truck.seen[0], tank.seen[1]], [true, false])
+	const shots = player => state.players[player].events.filter(e => e.type === 'shot')
+	for (let i = 0; i < 60 && !shots(1).length; i++) {
+		tick(state, 0.1, PLAYERS)
+	}
+	assert.deepEqual([shots(1)[0].from, shots(1)[0].by], [null, null])
+	assert.equal(shots(0)[0].by, 'tank')
 })

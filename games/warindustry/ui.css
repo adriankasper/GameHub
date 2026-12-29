@@ -127,6 +127,21 @@
 	border: 0;
 }
 
+.wi-volume {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+	padding: 0 10px;
+	border: 1px solid #4d5849;
+	border-radius: 6px;
+	background: #2b3329;
+}
+
+.wi-volume input {
+	width: 70px;
+	accent-color: #6ba4ee;
+}
+
 .wi-side, .wi-left {
 	position: absolute;
 	top: 62px;
