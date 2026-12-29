@@ -84,7 +84,8 @@ export function createScene(renderer) {
 	const frame = varnished(wood('#7a4a28', '#3b1f0d'))
 	const groove = new THREE.MeshStandardMaterial({color: 0x3a2314, roughness: 0.9})
 	const tile = varnished(wood('#d9ab6c', '#8a5a2b'))
-	const wallWood = varnished(wood('#f0d29a', '#a5713a'))
+	// Much darker than the squares, so they stand out
+	const wallWood = varnished(wood('#4a1d0e', '#1c0803'))
 
 	box(scene, table, 60, 0.5, 60, 0, -0.55, 0).castShadow = false
 	box(scene, frame, 12.6, 0.4, 12.6, 0, -0.1, 0)

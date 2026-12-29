@@ -2,6 +2,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {createGame, pawnMoves, wallProblem, play, hasPath, blocked} from './rules.js'
+import {chooseAction} from './ai.js'
 
 const names = (game, p) => pawnMoves(game, p).map(m => `${m.r},${m.c}`).sort()
 const setup = (a, b, walls = []) => Object.assign(createGame(), {pawns: [a, b], walls})
@@ -88,6 +89,21 @@ test('reaching the far row wins and ends the game', () => {
 	assert.ok(play(g, 0, {type: 'move', r: 0, c: 0}))
 	assert.equal(g.winner, 0)
 	assert.ok(!play(g, 1, {type: 'move', r: 6, c: 5}))
+})
+
+test('the computer takes a winning move', () => {
+	const g = setup({r: 5, c: 0}, {r: 7, c: 4})
+	assert.equal(chooseAction(g, 1).r, 8)
+})
+
+test('the computer only makes legal actions and finishes games', () => {
+	for (let n = 0; n < 10; n++) {
+		const g = createGame(n % 2)
+		for (let i = 0; i < 300 && g.winner === null; i++) {
+			assert.ok(play(g, g.turn, chooseAction(g, g.turn)))
+		}
+		assert.notEqual(g.winner, null)
+	}
 })
 
 test('random games never leave a player without a path', () => {

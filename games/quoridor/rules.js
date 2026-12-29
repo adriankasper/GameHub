@@ -60,14 +60,14 @@ export function pawnMoves(game, player) {
 	return moves
 }
 
-// Breadth first search: can this pawn still reach its goal row? Pawns don't count as obstacles
-export function hasPath(walls, from, goal) {
+// Breadth first search: steps from here to the goal row, or Infinity. Pawns don't count as obstacles
+export function distance(walls, from, goal) {
 	const seen = new Set([from.r * SIZE + from.c])
-	const queue = [from]
+	const queue = [{r: from.r, c: from.c, steps: 0}]
 	for (let i = 0; i < queue.length; i++) {
-		const {r, c} = queue[i]
+		const {r, c, steps} = queue[i]
 		if (r === goal) {
-			return true
+			return steps
 		}
 		for (const [dr, dc] of DIRS) {
 			const nr = r + dr
@@ -75,12 +75,14 @@ export function hasPath(walls, from, goal) {
 			const key = nr * SIZE + nc
 			if (open(walls, r, c, nr, nc) && !seen.has(key)) {
 				seen.add(key)
-				queue.push({r: nr, c: nc})
+				queue.push({r: nr, c: nc, steps: steps + 1})
 			}
 		}
 	}
-	return false
+	return Infinity
 }
+
+export const hasPath = (walls, from, goal) => distance(walls, from, goal) < Infinity
 
 // Returns why a wall can't go here, or null if it can
 export function wallProblem(game, player, wall) {

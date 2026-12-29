@@ -28,7 +28,7 @@ export function mount(container, {selfId, players, send, leave, endGame, state})
 	const canvas = renderer.domElement
 
 	const {scene, pawns, racks, markers, ghost, makeWall} = createScene(renderer)
-	const camera = new THREE.OrthographicCamera(-10, 10, 10, -10, 0.1, 100)
+	const camera = new THREE.PerspectiveCamera(35, 1, 0.1, 200)
 
 	// Interface
 	const cards = el(root, 'div', 'qr-players')
@@ -57,12 +57,26 @@ export function mount(container, {selfId, players, send, leave, endGame, state})
 	let orientation = 'h'
 	let pointer = null
 	let drawnHistory = ''
-	const names = new Map(players.map(p => [p.id, p.name]))
+	const names = new Map([...players.map(p => [p.id, p.name]), ['ai', 'Computer']])
 	const walls = new Map()
 	// Player 1 sees the board from the other side
 	const me = () => current.ids.indexOf(selfId)
 	const flip = me() === 1 ? Math.PI : 0
-	const both = () => current.ids.length === 2 && current.ids.every(id => here.some(p => p.id === id))
+	const present = id => id === 'ai' || here.some(p => p.id === id)
+	const both = () => current.ids.length === 2 && current.ids.every(present)
+	let aiTimer = 0
+	let aiAsked = ''
+
+	// Ask the host for the computer's move after a short pause
+	function scheduleAI() {
+		const turn = `${current.round}:${current.history.length}`
+		if (current.ids[current.turn] !== 'ai' || current.ids[0] !== selfId || current.winner !== null || turn === aiAsked) {
+			return
+		}
+		aiAsked = turn
+		clearTimeout(aiTimer)
+		aiTimer = setTimeout(() => sendAction({type: 'ai'}), 700)
+	}
 	const myTurn = () => both() && current.winner === null && current.turn === me()
 
 	const sendAction = action => send({...action, round: current.round, ply: current.history.length})
@@ -139,7 +153,7 @@ export function mount(container, {selfId, players, send, leave, endGame, state})
 		}
 		canvas.style.cursor = over || (wall && !problem) ? 'pointer' : wall ? 'not-allowed' : 'default'
 		hint.textContent = !myTurn() ? '' : !wallMode ? (over ? `Move to ${cellName(over.r, over.c)}` : 'Click a marked square to move') :
-			problem ?? (wall ? `Click to place ${wallName(wall)}` : 'Point at the board · R or scroll rotates · right click cancels')
+			problem ?? (wall ? `Click to place ${wallName(wall)}` : 'Point at the board · R rotates · right click cancels')
 		hint.hidden = !hint.textContent
 
 		moveButton.className = wallMode ? '' : 'qr-active'
@@ -160,7 +174,7 @@ export function mount(container, {selfId, players, send, leave, endGame, state})
 			el(card, 'span', '', `${current.left[i]} walls`)
 		})
 
-		const gone = current.ids.find(id => !here.some(p => p.id === id))
+		const gone = current.ids.find(id => !present(id))
 		banner.textContent = current.ids.length < 2 ? 'Quoridor needs two players. Go back to the lobby and start again' :
 			gone ? `${names.get(gone)} left the game` :
 				current.winner !== null ? `${names.get(current.ids[current.winner])} wins` :
@@ -237,13 +251,62 @@ export function mount(container, {selfId, players, send, leave, endGame, state})
 		refresh()
 	}
 
+	// The camera circles a point on the table. Dragging changes these, the loop moves the camera
+	const view = {yaw: flip, pitch: 0.95, zoom: 1, target: new THREE.Vector3(0, 0, flip ? -1 : 1)}
+	let drag = null
+
+	function resetView() {
+		Object.assign(view, {yaw: flip, pitch: 0.95, zoom: 1})
+		view.target.set(0, 0, flip ? -1 : 1)
+	}
+	el(bar, 'button', '', 'Reset view (C)').onclick = resetView
+
+	const clampView = (v, limit) => Math.max(-limit, Math.min(limit, v))
+
 	function onDown(e) {
+		canvas.setPointerCapture(e.pointerId)
+		drag = {button: e.button, x: e.clientX, y: e.clientY, moved: 0, pan: e.button !== 0 || e.shiftKey}
+	}
+
+	function onDrag(e) {
+		if (!drag) {
+			onMove(e)
+			return
+		}
+		const dx = e.clientX - drag.x
+		const dy = e.clientY - drag.y
+		drag.x = e.clientX
+		drag.y = e.clientY
+		drag.moved += Math.abs(dx) + Math.abs(dy)
+		// A few pixels of shake still counts as a click
+		if (drag.moved < 6) {
+			return
+		}
+		if (drag.pan) {
+			const speed = 0.02 * view.zoom
+			view.target.x = clampView(view.target.x - (dx * Math.cos(view.yaw) + dy * Math.sin(view.yaw)) * speed, 8)
+			view.target.z = clampView(view.target.z - (dy * Math.cos(view.yaw) - dx * Math.sin(view.yaw)) * speed, 8)
+		} else {
+			view.yaw -= dx * 0.008
+			view.pitch = Math.max(0.3, Math.min(1.5, view.pitch + dy * 0.006))
+		}
+		pointer = null
+		refresh()
+	}
+
+	function onUp(e) {
+		const clicked = drag && drag.moved < 6
+		const button = drag?.button
+		drag = null
 		onMove(e)
-		if (e.button === 2) {
+		if (!clicked) {
+			return
+		}
+		if (button === 2) {
 			setMode(false)
 			return
 		}
-		if (e.button !== 0 || !myTurn()) {
+		if (button !== 0 || !myTurn()) {
 			return
 		}
 		const action = wallMode ? hoveredWall() : hoveredMove()
@@ -263,29 +326,30 @@ export function mount(container, {selfId, players, send, leave, endGame, state})
 			setMode(!wallMode)
 		} else if (e.code === 'KeyR' && !e.repeat && wallMode) {
 			rotate()
+		} else if (e.code === 'KeyC') {
+			resetView()
 		}
 	}
 
-	canvas.addEventListener('pointermove', onMove)
+	canvas.addEventListener('pointermove', onDrag)
 	canvas.addEventListener('pointerdown', onDown)
+	canvas.addEventListener('pointerup', onUp)
+	canvas.addEventListener('pointercancel', () => drag = null)
 	canvas.addEventListener('contextmenu', e => e.preventDefault())
 	canvas.addEventListener('wheel', e => {
 		e.preventDefault()
-		if (wallMode && e.deltaY) {
-			rotate()
-		}
+		view.zoom = Math.max(0.45, Math.min(1.6, view.zoom * Math.exp(e.deltaY * 0.001)))
 	}, {passive: false})
 	addEventListener('keydown', onKey)
 
-	// Zoom so the board and both racks fit between the panels
+	// How far the camera has to be for the whole table to fit this window
+	let fit = 26
+
 	function resize() {
-		const w = innerWidth
-		const h = innerHeight
-		renderer.setSize(w, h)
-		const panelX = w > 900 ? 230 : 10
-		const unit = Math.max(19.5 / Math.max(200, w - panelX * 2), 14.5 / Math.max(200, h - 150))
-		Object.assign(camera, {left: -w * unit / 2, right: w * unit / 2, top: h * unit / 2, bottom: -h * unit / 2})
+		renderer.setSize(innerWidth, innerHeight)
+		camera.aspect = innerWidth / innerHeight
 		camera.updateProjectionMatrix()
+		fit = 31 * Math.max(1, 1.4 / camera.aspect)
 	}
 	addEventListener('resize', resize)
 	resize()
@@ -299,13 +363,13 @@ export function mount(container, {selfId, players, send, leave, endGame, state})
 		const dt = Math.min(0.05, (now - last) / 1000)
 		last = now
 
-		// The camera swings from a top view into the fixed isometric angle
+		// The game opens by swinging down from a top view
 		intro = Math.min(1, intro + dt / 1.4)
 		const k = 1 - (1 - intro) ** 3
-		const yaw = flip + Math.PI / 4 * k
-		const pitch = 1.5 - (1.5 - 0.7) * k
-		camera.position.set(Math.sin(yaw) * Math.cos(pitch) * 30, Math.sin(pitch) * 30, Math.cos(yaw) * Math.cos(pitch) * 30)
-		camera.lookAt(0, 0, 0)
+		const pitch = 1.5 - (1.5 - view.pitch) * k
+		const reach = fit * view.zoom
+		camera.position.set(Math.sin(view.yaw) * Math.cos(pitch), Math.sin(pitch), Math.cos(view.yaw) * Math.cos(pitch)).multiplyScalar(reach).add(view.target)
+		camera.lookAt(view.target)
 
 		motion.forEach((m, i) => {
 			m.t = Math.min(1, m.t + dt * 3)
@@ -343,6 +407,7 @@ export function mount(container, {selfId, players, send, leave, endGame, state})
 		syncPawns()
 		drawInterface()
 		refresh()
+		scheduleAI()
 	}
 
 	update(state, players)
@@ -352,6 +417,7 @@ export function mount(container, {selfId, players, send, leave, endGame, state})
 		update,
 		destroy() {
 			cancelAnimationFrame(frame)
+			clearTimeout(aiTimer)
 			removeEventListener('keydown', onKey)
 			removeEventListener('resize', resize)
 			renderer.dispose()
@@ -365,6 +431,7 @@ export function mount(container, {selfId, players, send, leave, endGame, state})
 			},
 			// Screen position of a world point, so tests can click the real board
 			screen(x, z) {
+				camera.updateMatrixWorld()
 				const p = new THREE.Vector3(x, TOP, z).project(camera)
 				return {x: (p.x + 1) / 2 * innerWidth, y: (1 - p.y) / 2 * innerHeight}
 			}
