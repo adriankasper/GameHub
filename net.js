@@ -9,6 +9,9 @@ export async function connect({code, name, isHost, games, onUpdate, onHostLeft})
 	const hello = room.makeAction('hello')
 	const move = room.makeAction('move')
 	const sync = room.makeAction('sync')
+	// Fast player-to-player data, such as positions in real-time games
+	const live = room.makeAction('live')
+	let liveHandler = () => {}
 
 	let selfId = null
 	let hostId = null
@@ -68,6 +71,26 @@ export async function connect({code, name, isHost, games, onUpdate, onHostLeft})
 		onUpdate(snapshot)
 	})
 
+	live.onMessage((data, {peerId}) => liveHandler(data, peerId))
+
+	// Games with a tick() function are simulated on the host
+	let last = Date.now()
+	const timer = setInterval(() => {
+		const now = Date.now()
+		// Browsers slow timers in hidden tabs, so catch up in small steps
+		let elapsed = Math.min(5, (now - last) / 1000)
+		last = now
+		const game = games[snapshot.gameId]
+		if (!isHost || !game?.tick) {
+			return
+		}
+		while (elapsed > 0) {
+			game.tick(snapshot.state, Math.min(0.1, elapsed), snapshot.players)
+			elapsed -= 0.1
+		}
+		publish()
+	}, 100)
+
 	selfId = (await room.getSelf()).peerId
 	if (isHost) {
 		hostId = selfId
@@ -94,7 +117,14 @@ export async function connect({code, name, isHost, games, onUpdate, onHostLeft})
 				move.send(data, {target: hostId})
 			}
 		},
+		broadcast(data) {
+			live.send(data)
+		},
+		onBroadcast(handler) {
+			liveHandler = handler
+		},
 		leave() {
+			clearInterval(timer)
 			room.leave()
 		}
 	}

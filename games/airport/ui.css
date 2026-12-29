@@ -1,0 +1,211 @@
+.ap-root {
+	position: fixed;
+	inset: 0;
+	z-index: 10;
+	overflow: hidden;
+	background: #9fd8ff;
+	font: 14px system-ui, sans-serif;
+	color: #fff;
+	user-select: none;
+}
+
+.ap-root canvas {
+	display: block;
+}
+
+.ap-root button {
+	border: 0;
+	border-radius: 8px;
+	background: #2f80ed;
+	color: #fff;
+}
+
+.ap-root button:disabled {
+	opacity: 0.35;
+	cursor: default;
+}
+
+.ap-board, .ap-top, .ap-prompt, .ap-toasts, .ap-modal, .ap-help, .ap-exit {
+	position: absolute;
+}
+
+.ap-board {
+	top: 10px;
+	left: 10px;
+	width: 245px;
+	pointer-events: none;
+}
+
+.ap-card, .ap-top, .ap-prompt, .ap-toast, .ap-help {
+	background: #14233bdd;
+	border-radius: 10px;
+	padding: 8px 12px;
+}
+
+.ap-card {
+	margin-bottom: 8px;
+}
+
+.ap-card progress {
+	width: 100%;
+}
+
+.ap-top {
+	top: 10px;
+	right: 10px;
+	font-weight: bold;
+}
+
+.ap-toasts {
+	top: 56px;
+	right: 10px;
+	width: 300px;
+}
+
+.ap-toast {
+	margin-bottom: 6px;
+	border-left: 5px solid #43d17a;
+}
+
+.ap-toast.ap-bad {
+	border-color: #ff4d4d;
+}
+
+.ap-toast.ap-alert {
+	border-color: #ffd23f;
+}
+
+.ap-prompt {
+	bottom: 56px;
+	left: 50%;
+	transform: translateX(-50%);
+	font-size: 17px;
+	white-space: nowrap;
+}
+
+.ap-help {
+	bottom: 8px;
+	left: 10px;
+	font-size: 12px;
+}
+
+.ap-exit {
+	bottom: 8px;
+	right: 10px;
+}
+
+.ap-modal {
+	inset: 0;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	background: #0008;
+}
+
+.ap-modal[hidden] {
+	display: none;
+}
+
+.ap-panel {
+	background: #14233b;
+	border-radius: 16px;
+	padding: 20px;
+	width: min(560px, 92vw);
+}
+
+.ap-gates {
+	display: grid;
+	grid-template-columns: repeat(3, 1fr);
+	gap: 8px;
+	margin-bottom: 12px;
+}
+
+.ap-gate {
+	display: flex;
+	flex-direction: column;
+	gap: 4px;
+	padding: 10px;
+	border-radius: 10px;
+	border: 2px solid;
+}
+
+.ap-free {
+	border-color: #43d17a;
+}
+
+.ap-busy {
+	border-color: #ffd23f;
+}
+
+.ap-xray {
+	background: #c9d1db;
+	color: #14233b;
+	border-radius: 18px;
+	border: 6px solid #8a929e;
+	padding: 14px;
+	width: min(620px, 94vw);
+}
+
+.ap-xhead {
+	display: flex;
+	justify-content: space-between;
+	font: bold 14px monospace;
+	background: #101820;
+	color: #6fe3ff;
+	padding: 8px 12px;
+}
+
+.ap-screen {
+	position: relative;
+	background: #061018;
+	aspect-ratio: 400 / 275;
+	max-height: 55vh;
+	width: 100%;
+	overflow: hidden;
+}
+
+.ap-screen svg {
+	width: 100%;
+	height: 100%;
+}
+
+.ap-screen::after {
+	content: '';
+	position: absolute;
+	top: 0;
+	bottom: 0;
+	width: 3px;
+	background: #6fe3ff;
+	box-shadow: 0 0 14px 4px #6fe3ff;
+	animation: ap-scan 1.2s ease-in-out forwards;
+}
+
+@keyframes ap-scan {
+	from {
+		left: 0;
+	}
+
+	to {
+		left: 100%;
+		opacity: 0;
+	}
+}
+
+.ap-actions {
+	display: flex;
+	gap: 8px;
+	flex-wrap: wrap;
+	margin-top: 10px;
+}
+
+.ap-green {
+	color: #5ee68f;
+}
+
+.ap-yellow {
+	color: #ffd23f;
+}
+
+.ap-red {
+	color: #ff6b6b;
+}

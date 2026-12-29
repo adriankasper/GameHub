@@ -1,12 +1,15 @@
 import {connect} from './net.js'
 import tictactoe from './games/tictactoe.js'
 import clickrace from './games/clickrace.js'
+import airport from './games/airport/index.js'
 
 // Add new games here
-const games = {tictactoe, clickrace}
+const games = {tictactoe, clickrace, airport}
 
 const $ = id => document.getElementById(id)
 let session = null
+// Set for games that draw themselves once and then receive updates, instead of being redrawn
+let running = null
 
 async function enter(code, isHost) {
 	const name = $('name').value.trim() || 'Player'
@@ -47,6 +50,30 @@ function render(snapshot) {
 		button.onclick = () => session.startGame(id)
 		return button
 	}))
+
+	if (running && running.gameId !== gameId) {
+		running.destroy()
+		running = null
+	}
+	if (games[gameId]?.mount) {
+		if (running) {
+			running.update(state, players)
+			return
+		}
+		$('game').replaceChildren()
+		running = games[gameId].mount($('game'), {
+			state,
+			players,
+			selfId: session.selfId,
+			send: data => session.send(data),
+			broadcast: data => session.broadcast(data),
+			onBroadcast: handler => session.onBroadcast(handler),
+			leave: () => $('leave').click()
+		})
+		running.gameId = gameId
+		window.game = running.debug
+		return
+	}
 
 	$('game').replaceChildren()
 	if (games[gameId]) {
