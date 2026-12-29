@@ -3,9 +3,10 @@ import {openDirectory} from './directory.js'
 import tictactoe from './games/tictactoe.js'
 import clickrace from './games/clickrace.js'
 import airport from './games/airport/index.js'
+import quoridor from './games/quoridor/index.js'
 
 // Add new games here
-const games = {tictactoe, clickrace, airport}
+const games = {tictactoe, clickrace, airport, quoridor}
 
 const $ = id => document.getElementById(id)
 

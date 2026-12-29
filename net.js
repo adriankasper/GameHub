@@ -33,7 +33,7 @@ export async function connect({code, name, isHost, games, onUpdate, onHostLeft, 
 	function start(gameId) {
 		snapshot.seats = snapshot.players.slice(0, games[gameId].maxPlayers ?? Infinity).map(p => p.id)
 		snapshot.gameId = gameId
-		snapshot.state = games[gameId].createState()
+		snapshot.state = games[gameId].createState(snapshot.seats)
 		snapshot.proposal = null
 		snapshot.ready = []
 	}

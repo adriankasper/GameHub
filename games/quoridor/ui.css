@@ -1,0 +1,160 @@
+.qr-root {
+	position: fixed;
+	inset: 0;
+	z-index: 10;
+	overflow: hidden;
+	background: #1d1a22;
+	font: 14px system-ui, sans-serif;
+	color: #f4efe8;
+	user-select: none;
+}
+
+.qr-root canvas {
+	display: block;
+	touch-action: none;
+}
+
+.qr-root button {
+	border: 0;
+	border-radius: 9px;
+	background: #3a3444;
+	color: inherit;
+}
+
+.qr-root button.qr-active, .qr-root button.qr-primary {
+	background: #c8893f;
+}
+
+.qr-root button:disabled {
+	opacity: 0.4;
+	cursor: default;
+}
+
+.qr-players, .qr-banner, .qr-history, .qr-bar, .qr-hint, .qr-win {
+	position: absolute;
+}
+
+.qr-players {
+	top: 12px;
+	left: 12px;
+	width: 200px;
+}
+
+.qr-card {
+	display: grid;
+	grid-template-columns: 14px 1fr;
+	gap: 2px 10px;
+	align-items: center;
+	background: #2a2532e6;
+	border: 2px solid transparent;
+	border-radius: 12px;
+	padding: 10px 12px;
+	margin-bottom: 8px;
+}
+
+.qr-card i {
+	width: 14px;
+	height: 14px;
+	border-radius: 50%;
+	background: var(--c);
+}
+
+.qr-card b {
+	overflow-wrap: anywhere;
+}
+
+.qr-card span {
+	grid-column: 2;
+	color: #b8aec4;
+}
+
+.qr-card.qr-turn {
+	border-color: var(--c);
+	box-shadow: 0 0 14px var(--c);
+}
+
+.qr-banner {
+	top: 12px;
+	left: 50%;
+	transform: translateX(-50%);
+	background: #2a2532e6;
+	border-radius: 999px;
+	padding: 8px 20px;
+	font-weight: bold;
+	white-space: nowrap;
+}
+
+.qr-history {
+	top: 12px;
+	right: 12px;
+	width: 130px;
+	background: #2a2532e6;
+	border-radius: 12px;
+	padding: 10px 12px;
+}
+
+.qr-history ol {
+	max-height: 45vh;
+	overflow-y: auto;
+	margin: 6px 0 0;
+	padding-left: 38px;
+	font: bold 14px monospace;
+}
+
+.qr-bar {
+	bottom: 10px;
+	left: 0;
+	right: 0;
+	display: flex;
+	flex-wrap: wrap;
+	justify-content: center;
+	gap: 6px;
+}
+
+.qr-hint {
+	bottom: 62px;
+	left: 50%;
+	transform: translateX(-50%);
+	background: #2a2532e6;
+	border-radius: 8px;
+	padding: 6px 12px;
+	white-space: nowrap;
+}
+
+.qr-win {
+	top: 70px;
+	left: 50%;
+	transform: translateX(-50%);
+	background: #2a2532f2;
+	border-radius: 16px;
+	padding: 14px 36px 18px;
+	text-align: center;
+	animation: qr-pop 0.4s ease-out;
+}
+
+.qr-win h2 {
+	margin: 0 0 10px;
+	font-size: 30px;
+}
+
+.qr-win[hidden] {
+	display: none;
+}
+
+@keyframes qr-pop {
+	from {
+		transform: translateX(-50%) scale(0.6);
+		opacity: 0;
+	}
+}
+
+@media (max-width: 900px) {
+	.qr-history {
+		display: none;
+	}
+
+	.qr-players {
+		top: 56px;
+		width: 160px;
+	}
+}
