@@ -38,7 +38,7 @@ function xraySvg(items) {
 	return `<svg viewBox="0 0 400 275"><rect x="20" y="28" width="360" height="232" rx="30" fill="#ffffff08" stroke="#6fe3ff55" stroke-width="4"/><path d="M165,28 V10 H235 V28" fill="none" stroke="#6fe3ff55" stroke-width="6"/>${parts.join('')}</svg>`
 }
 
-export function createUI(root, {send, leave}) {
+export function createUI(root, {send, leave, endGame}) {
 	const board = el('div', 'ap-board')
 	const top = el('div', 'ap-top')
 	const prompt = el('div', 'ap-prompt')
@@ -49,6 +49,12 @@ export function createUI(root, {send, leave}) {
 	exit.onclick = leave
 	modal.hidden = true
 	root.append(board, top, prompt, toasts, modal, help, exit)
+	// Only the host gets this one
+	if (endGame) {
+		const back = el('button', 'ap-back', 'Back to lobby')
+		back.onclick = endGame
+		root.append(back)
+	}
 
 	let open = null
 	let drawn = ''

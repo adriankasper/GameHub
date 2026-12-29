@@ -94,6 +94,13 @@
 	right: 10px;
 }
 
+.ap-back {
+	position: absolute;
+	bottom: 8px;
+	right: 120px;
+	z-index: 1;
+}
+
 .ap-modal {
 	inset: 0;
 	display: flex;

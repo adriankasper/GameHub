@@ -10,7 +10,7 @@ import {play} from './audio.js'
 const COLORS = [0x2f80ed, 0xeb5757]
 const RADIUS = 0.4
 
-export function mount(el, {selfId, players, send, broadcast, onBroadcast, leave, state}) {
+export function mount(el, {selfId, players, send, broadcast, onBroadcast, leave, endGame, state}) {
 	const root = document.createElement('div')
 	root.className = 'ap-root'
 	const css = document.createElement('link')
@@ -29,13 +29,14 @@ export function mount(el, {selfId, players, send, broadcast, onBroadcast, leave,
 	const camera = new THREE.PerspectiveCamera(60, 1, 0.1, 400)
 	const rollers = buildWorld(scene)
 	const actors = createActors(scene)
-	const ui = createUI(root, {send, leave})
+	const ui = createUI(root, {send, leave, endGame})
 	const truckMesh = fuelTruck()
 	const trolleyMesh = trolleyModel()
 	scene.add(truckMesh, trolleyMesh)
 
-	const seat = Math.max(0, players.findIndex(p => p.id === selfId))
-	const spectator = seat > 1
+	const index = players.findIndex(p => p.id === selfId)
+	const spectator = index < 0
+	const seat = Math.max(0, index)
 	const me = {id: selfId, ...SPAWNS[seat % 2], y: 0, vy: 0, rot: Math.PI, speed: 0}
 	const figures = new Map()
 	const remote = new Map()
@@ -285,7 +286,13 @@ export function mount(el, {selfId, players, send, broadcast, onBroadcast, leave,
 			walk(dt, list)
 		}
 
-		for (const p of players.slice(0, 2)) {
+		// Spectators' cameras follow the first player
+		const followed = spectator && remote.get(players[0]?.id)
+		if (followed) {
+			Object.assign(me, {x: followed.x, y: followed.y, z: followed.z})
+		}
+
+		for (const p of players) {
 			const figure = figureFor(p.id)
 			const data = p.id === selfId ? me : remote.get(p.id)
 			figure.visible = !!data && current.truck.driver !== p.id
@@ -368,6 +375,7 @@ export function mount(el, {selfId, players, send, broadcast, onBroadcast, leave,
 			removeEventListener('blur', onBlur)
 			removeEventListener('resize', onResize)
 			renderer.dispose()
+			renderer.forceContextLoss()
 			root.remove()
 		},
 		// Handy for debugging in the console

@@ -11,6 +11,8 @@ function winner(board) {
 
 export default {
 	name: 'Tic-tac-toe',
+	cover: new URL('./covers/tictactoe.svg', import.meta.url).href,
+	maxPlayers: 2,
 
 	createState() {
 		return {board: Array(9).fill(''), turn: 0}

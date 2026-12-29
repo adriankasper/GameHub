@@ -2,6 +2,7 @@ const GOAL = 30
 
 export default {
 	name: 'Click race',
+	cover: new URL('./covers/clickrace.svg', import.meta.url).href,
 
 	createState() {
 		return {scores: {}, winnerId: null}
