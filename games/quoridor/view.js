@@ -28,7 +28,7 @@ export function mount(container, {selfId, players, send, leave, endGame, state})
 	const canvas = renderer.domElement
 
 	const {scene, pawns, racks, markers, ghost, makeWall} = createScene(renderer)
-	const camera = new THREE.PerspectiveCamera(35, 1, 0.1, 200)
+	const camera = new THREE.PerspectiveCamera(35, 1, 0.1, 1000)
 
 	// Interface
 	const cards = el(root, 'div', 'qr-players')
@@ -153,7 +153,7 @@ export function mount(container, {selfId, players, send, leave, endGame, state})
 		}
 		canvas.style.cursor = over || (wall && !problem) ? 'pointer' : wall ? 'not-allowed' : 'default'
 		hint.textContent = !myTurn() ? '' : !wallMode ? (over ? `Move to ${cellName(over.r, over.c)}` : 'Click a marked square to move') :
-			problem ?? (wall ? `Click to place ${wallName(wall)}` : 'Point at the board · R rotates · right click cancels')
+			problem ?? (wall ? `Click to place ${wallName(wall)}` : 'Point at the board · R or scroll rotates · right click to move instead')
 		hint.hidden = !hint.textContent
 
 		moveButton.className = wallMode ? '' : 'qr-active'
@@ -251,21 +251,22 @@ export function mount(container, {selfId, players, send, leave, endGame, state})
 		refresh()
 	}
 
-	// The camera circles a point on the table. Dragging changes these, the loop moves the camera
-	const view = {yaw: flip, pitch: 0.95, zoom: 1, target: new THREE.Vector3(0, 0, flip ? -1 : 1)}
+	// The camera circles the centre of the board. Dragging changes these, the loop moves the camera
+	// Pitch goes from straight down (MAX) to as low as the horizon stays out of sight (MIN)
+	const MIN_PITCH = 0.6
+	const MAX_PITCH = Math.PI / 2 - 0.001
+	const view = {yaw: flip, pitch: 0.95, zoom: 1}
 	let drag = null
+	let lastTurn = 0
 
 	function resetView() {
 		Object.assign(view, {yaw: flip, pitch: 0.95, zoom: 1})
-		view.target.set(0, 0, flip ? -1 : 1)
 	}
 	el(bar, 'button', '', 'Reset view (C)').onclick = resetView
 
-	const clampView = (v, limit) => Math.max(-limit, Math.min(limit, v))
-
 	function onDown(e) {
 		canvas.setPointerCapture(e.pointerId)
-		drag = {button: e.button, x: e.clientX, y: e.clientY, moved: 0, pan: e.button !== 0 || e.shiftKey}
+		drag = {button: e.button, x: e.clientX, y: e.clientY, moved: 0}
 	}
 
 	function onDrag(e) {
@@ -279,17 +280,11 @@ export function mount(container, {selfId, players, send, leave, endGame, state})
 		drag.y = e.clientY
 		drag.moved += Math.abs(dx) + Math.abs(dy)
 		// A few pixels of shake still counts as a click
-		if (drag.moved < 6) {
+		if (drag.moved < 6 || drag.button !== 0) {
 			return
 		}
-		if (drag.pan) {
-			const speed = 0.02 * view.zoom
-			view.target.x = clampView(view.target.x - (dx * Math.cos(view.yaw) + dy * Math.sin(view.yaw)) * speed, 8)
-			view.target.z = clampView(view.target.z - (dy * Math.cos(view.yaw) - dx * Math.sin(view.yaw)) * speed, 8)
-		} else {
-			view.yaw -= dx * 0.008
-			view.pitch = Math.max(0.3, Math.min(1.5, view.pitch + dy * 0.006))
-		}
+		view.yaw -= dx * 0.008
+		view.pitch = Math.max(MIN_PITCH, Math.min(MAX_PITCH, view.pitch + dy * 0.006))
 		pointer = null
 		refresh()
 	}
@@ -303,7 +298,7 @@ export function mount(container, {selfId, players, send, leave, endGame, state})
 			return
 		}
 		if (button === 2) {
-			setMode(false)
+			setMode(!wallMode)
 			return
 		}
 		if (button !== 0 || !myTurn()) {
@@ -338,7 +333,15 @@ export function mount(container, {selfId, players, send, leave, endGame, state})
 	canvas.addEventListener('contextmenu', e => e.preventDefault())
 	canvas.addEventListener('wheel', e => {
 		e.preventDefault()
-		view.zoom = Math.max(0.45, Math.min(1.6, view.zoom * Math.exp(e.deltaY * 0.001)))
+		// Some browsers turn Shift + scroll into sideways scrolling
+		const delta = e.deltaY || e.deltaX
+		if (e.shiftKey) {
+			view.zoom = Math.max(0.45, Math.min(1.6, view.zoom * Math.exp(delta * 0.001)))
+		} else if (wallMode && delta && e.timeStamp - lastTurn > 150) {
+			// One turn per flick, as touchpads send a stream of events
+			lastTurn = e.timeStamp
+			rotate()
+		}
 	}, {passive: false})
 	addEventListener('keydown', onKey)
 
@@ -349,7 +352,7 @@ export function mount(container, {selfId, players, send, leave, endGame, state})
 		renderer.setSize(innerWidth, innerHeight)
 		camera.aspect = innerWidth / innerHeight
 		camera.updateProjectionMatrix()
-		fit = 31 * Math.max(1, 1.4 / camera.aspect)
+		fit = 34 * Math.max(1, 1.4 / camera.aspect)
 	}
 	addEventListener('resize', resize)
 	resize()
@@ -366,10 +369,10 @@ export function mount(container, {selfId, players, send, leave, endGame, state})
 		// The game opens by swinging down from a top view
 		intro = Math.min(1, intro + dt / 1.4)
 		const k = 1 - (1 - intro) ** 3
-		const pitch = 1.5 - (1.5 - view.pitch) * k
+		const pitch = MAX_PITCH - (MAX_PITCH - view.pitch) * k
 		const reach = fit * view.zoom
-		camera.position.set(Math.sin(view.yaw) * Math.cos(pitch), Math.sin(pitch), Math.cos(view.yaw) * Math.cos(pitch)).multiplyScalar(reach).add(view.target)
-		camera.lookAt(view.target)
+		camera.position.set(Math.sin(view.yaw) * Math.cos(pitch), Math.sin(pitch), Math.cos(view.yaw) * Math.cos(pitch)).multiplyScalar(reach)
+		camera.lookAt(0, 0, 0)
 
 		motion.forEach((m, i) => {
 			m.t = Math.min(1, m.t + dt * 3)

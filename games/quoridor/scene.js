@@ -80,14 +80,18 @@ export function createScene(renderer) {
 	scene.add(sun)
 
 	const varnished = (map, color = 0xffffff) => new THREE.MeshPhysicalMaterial({map, color, roughness: 0.45, clearcoat: 0.5, clearcoatRoughness: 0.3})
-	const table = varnished(wood('#4a3024', '#1f120b'))
+	const tableWood = wood('#4a3024', '#1f120b')
+	tableWood.wrapS = tableWood.wrapT = THREE.RepeatWrapping
+	tableWood.repeat.set(20, 20)
+	const table = new THREE.MeshStandardMaterial({map: tableWood, roughness: 0.85, envMapIntensity: 0.4})
 	const frame = varnished(wood('#7a4a28', '#3b1f0d'))
 	const groove = new THREE.MeshStandardMaterial({color: 0x3a2314, roughness: 0.9})
 	const tile = varnished(wood('#d9ab6c', '#8a5a2b'))
 	// Much darker than the squares, so they stand out
 	const wallWood = varnished(wood('#4a1d0e', '#1c0803'))
 
-	box(scene, table, 60, 0.5, 60, 0, -0.55, 0).castShadow = false
+	// Big enough that its edges never come into view at any allowed camera angle
+	box(scene, table, 400, 0.5, 400, 0, -0.55, 0).castShadow = false
 	box(scene, frame, 12.6, 0.4, 12.6, 0, -0.1, 0)
 	box(scene, groove, 10.95, 0.12, 10.95, 0, 0.14, 0)
 	// Raised lip around the playing field
