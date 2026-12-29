@@ -24,6 +24,17 @@ const ENGINES = {jeep: 'car', truck: 'car', tank: 'tank', artillery: 'tank'}
 const FIRES = {jeep: 'gun', hq: 'gun', tank: 'tank', turret: 'turret', artillery: 'artillery'}
 const MOST_VOICES = 20
 const STORED = 'warindustry-volume'
+const STORED_LEVELS = 'warindustry-sounds'
+
+// What players can adjust. The first recording of a group is its sample
+export const GROUPS = {
+	ambient: {name: 'Ambient', files: ['AmbientNature']},
+	factory: {name: 'Factory', files: ['FactoryMachineLoop']},
+	engines: {name: 'Engines', files: ['TankEngineLoop', 'CarEngineLoop', 'PlaneEngineLoop']},
+	gunfire: {name: 'Gunfire', files: ['GunShot', 'explode', 'CannonShot']},
+	explosions: {name: 'Explosions', files: ['explodemini']}
+}
+export const LOUDEST = 2
 
 const clamp = (v, min, max) => Math.min(max, Math.max(min, v))
 
@@ -33,6 +44,14 @@ function readVolume() {
 	} catch {
 		return 0.6
 	}
+}
+
+function readLevels() {
+	let stored = {}
+	try {
+		stored = JSON.parse(localStorage.getItem(STORED_LEVELS)) ?? {}
+	} catch {}
+	return Object.fromEntries(Object.keys(GROUPS).map(id => [id, Number.isFinite(stored[id]) ? clamp(stored[id], 0, LOUDEST) : 1]))
 }
 
 // Recordings often start and end with a moment of silence, which would be a gap in a loop
@@ -56,6 +75,17 @@ export function createSound({camera}) {
 	let voices = 0
 	let volume = readVolume()
 	master.gain.value = volume
+	// Everything from one group passes through its own channel, which the player can adjust
+	const levels = readLevels()
+	const channels = {}
+	const byFile = {}
+	for (const [id, {files}] of Object.entries(GROUPS)) {
+		channels[id] = context.createGain()
+		channels[id].gain.value = levels[id]
+		channels[id].connect(limiter)
+		files.forEach(file => byFile[file] = channels[id])
+	}
+	let sample = null
 
 	function load(file) {
 		if (!buffers.has(file)) {
@@ -80,7 +110,7 @@ export function createSound({camera}) {
 			source.loop = true
 			;[source.loopStart, source.loopEnd] = loudPart(buffer)
 			gain.gain.value = 0
-			source.connect(gain).connect(pan).connect(limiter)
+			source.connect(gain).connect(pan).connect(byFile[file])
 			source.start(0, source.loopStart)
 			loops.set(name, {gain, pan, level: 0})
 			if (!far) {
@@ -137,7 +167,7 @@ export function createSound({camera}) {
 		source.playbackRate.value = 0.94 + Math.random() * 0.12
 		gain.gain.value = sound.volume * Math.max(ALERT, level)
 		pan.pan.value = side
-		source.connect(gain).connect(pan).connect(limiter)
+		source.connect(gain).connect(pan).connect(byFile[sound.file])
 		voices++
 		source.onended = () => {
 			voices--
@@ -162,6 +192,38 @@ export function createSound({camera}) {
 			try {
 				localStorage.setItem(STORED, volume)
 			} catch {}
+		},
+		level: group => levels[group],
+		setLevel(group, value) {
+			levels[group] = clamp(value, 0, LOUDEST)
+			channels[group].gain.setTargetAtTime(levels[group], context.currentTime, 0.03)
+			try {
+				localStorage.setItem(STORED_LEVELS, JSON.stringify(levels))
+			} catch {}
+		},
+		// A moment of a group as it is from close by, to judge its level
+		preview(group) {
+			const [file] = GROUPS[group].files
+			const buffer = ready.get(file)
+			// Nature can always be heard already
+			if (!buffer || file === LOOPS.nature.file) {
+				return
+			}
+			sample?.stop()
+			const loop = Object.values(LOOPS).find(s => s.file === file)
+			const loudest = Math.max(...[...Object.values(LOOPS), ...Object.values(SHOTS)].filter(s => s.file === file).map(s => s.volume))
+			const gain = context.createGain()
+			const now = context.currentTime
+			sample = context.createBufferSource()
+			sample.buffer = buffer
+			gain.gain.setValueAtTime(loudest, now)
+			if (loop) {
+				gain.gain.setValueAtTime(loudest, now + 1.2)
+				gain.gain.linearRampToValueAtTime(0, now + 1.6)
+			}
+			sample.connect(gain).connect(channels[group])
+			sample.onended = () => gain.disconnect()
+			sample.start(now, 0, loop ? 1.6 : buffer.duration)
 		},
 		// A shot or an explosion. Shooters out of sight have no from, and stay silent
 		play(event) {

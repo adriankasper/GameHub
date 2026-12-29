@@ -42,7 +42,7 @@ export function mount(el, {state, players, send, leave, endGame}) {
 	const world = createScene(root, side)
 	const actors = createActors(world, side)
 	const sound = createSound(world)
-	ui.volume(sound.volume, sound.setVolume)
+	ui.useSound(sound)
 	const fog = createFog(world.fogCanvas)
 	const known = new Array(CELLS).fill(0)
 	const minimap = createMinimap(ui.map, side, world.fogCanvas, (x, z) => world.goTo(x, z))

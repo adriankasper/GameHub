@@ -1,6 +1,7 @@
 // The panels around the battlefield. Everything here is drawn from the player's own view
 import {FACTORY, HQ, MACHINES, RULES, STRUCTURES, VEHICLES} from '../data.js'
 import {price, salvage} from '../sim/factory.js'
+import {GROUPS, LOUDEST} from './sound.js'
 
 const BUILD_ORDER = ['extractor', 'generator', 'storage', 'light', 'heavy', 'aircraft']
 const ABOUT = {
@@ -49,6 +50,12 @@ const WATCH_HELP = `
 		<li>Click any vehicle, building or machine to see its details.</li>
 	</ul>`
 
+// Without the values, because a changed text would redraw the slider while it is being dragged
+const SOUND_SLIDERS = `
+	<h3>Sounds<button data-act='{"ui":"resetSounds"}'>Reset</button></h3>
+	<div class="wi-sounds">${Object.entries(GROUPS).map(([id, {name}]) =>
+		`<label><span>${name}</span><input type="range" min="0" max="${LOUDEST}" step="0.05" data-sound="${id}"><output></output></label>`).join('')}</div>`
+
 const attribute = action => `data-act='${JSON.stringify(action)}'`
 const button = (label, action, {off = false, on = false, title = ''} = {}) =>
 	`<button ${attribute(action)} title="${title}" class="${on ? 'on' : ''}" ${off ? 'disabled' : ''}>${label}</button>`
@@ -76,14 +83,41 @@ export function createUI(root, game, {leave, endGame}) {
 	const $ = name => page.querySelector(`.wi-${name}`)
 	const drawn = new Map()
 	let help = false
+	let sound = null
 
 	// Only touch the page when something changed
 	function put(name, html) {
 		if (drawn.get(name) !== html) {
 			drawn.set(name, html)
 			$(name).innerHTML = html
+			return true
+		}
+		return false
+	}
+
+	function showLevels() {
+		for (const slider of $('modal').querySelectorAll('[data-sound]')) {
+			const level = sound.level(slider.dataset.sound)
+			slider.value = level
+			slider.nextElementSibling.textContent = `${Math.round(level * 100)}%`
 		}
 	}
+
+	page.addEventListener('input', ({target}) => {
+		if (target.dataset.sound) {
+			sound.setLevel(target.dataset.sound, +target.value)
+			showLevels()
+		} else if (target.closest('.wi-volume')) {
+			sound.setVolume(+target.value)
+		}
+	})
+	page.addEventListener('change', ({target}) => {
+		if (target.dataset.sound) {
+			sound.preview(target.dataset.sound)
+		}
+		// Otherwise the arrow keys would move the slider along with the camera
+		target.blur()
+	})
 
 	function run(action) {
 		if (action.ui === 'leave') {
@@ -93,6 +127,9 @@ export function createUI(root, game, {leave, endGame}) {
 		} else if (action.ui === 'help') {
 			help = !help
 			update()
+		} else if (action.ui === 'resetSounds') {
+			Object.keys(GROUPS).forEach(id => sound.setLevel(id, 1))
+			showLevels()
 		} else if (action.ui === 'home') {
 			game.goHome()
 		} else if (action.ui === 'factory') {
@@ -288,7 +325,7 @@ export function createUI(root, game, {leave, endGame}) {
 
 	function modal(view) {
 		if (view.winner === null) {
-			return help ? `${spectator ? WATCH_HELP : HELP}<div class="wi-row">${button('Close', {ui: 'help'})}</div>` : ''
+			return help ? `${spectator ? WATCH_HELP : HELP}${SOUND_SLIDERS}<div class="wi-row">${button('Close', {ui: 'help'})}</div>` : ''
 		}
 		const won = view.winner === view.side
 		const winner = safe(game.names[view.winner])
@@ -306,7 +343,9 @@ export function createUI(root, game, {leave, endGame}) {
 		const bar = (hq, foe) => `<span class="${foe ? 'foe' : ''}">${hq.hp === null ? '?' : Math.round(hq.hp / HQ.hp * 100) + '%'}</span>`
 		put('score', `${bar(view.hqs[mine])} <time>${clock(view.time)}</time> ${bar(view.hqs[1 - mine], true)}`)
 		const box = modal(view)
-		put('modal', box)
+		if (put('modal', box)) {
+			showLevels()
+		}
 		$('modal').hidden = !box
 		if (spectator) {
 			put('left', overview(0))
@@ -326,12 +365,9 @@ export function createUI(root, game, {leave, endGame}) {
 	return {
 		update,
 		map: $('map').querySelector('canvas'),
-		volume(value, change) {
-			const slider = $('volume').querySelector('input')
-			slider.value = value
-			slider.addEventListener('input', () => change(+slider.value))
-			// Otherwise the arrow keys would move the slider along with the camera
-			slider.addEventListener('change', () => slider.blur())
+		useSound(source) {
+			sound = source
+			$('volume').querySelector('input').value = sound.volume
 		},
 		names(own, foe) {
 			// textContent, because players choose their own names
