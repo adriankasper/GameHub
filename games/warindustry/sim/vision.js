@@ -1,0 +1,63 @@
+// Who can see what. Each player has their own answer to everything here
+import {RULES, VEHICLES, HQ, STRUCTURES, UNFINISHED} from '../data.js'
+import {FOREST, cellAt, eachCellNear} from './grid.js'
+
+// Everything that gives a player vision. touch is how near a forest-hidden vehicle has to be
+export function viewers(state, player) {
+	const list = []
+	for (const unit of state.units) {
+		if (unit.owner === player) {
+			const def = VEHICLES[unit.type]
+			list.push({x: unit.x, z: unit.z, r: def.vision, touch: RULES.closeDetect + def.radius})
+		}
+	}
+	const hq = state.hqs[player]
+	list.push({x: hq.x, z: hq.z, r: HQ.vision, touch: RULES.closeDetect + HQ.radius})
+	for (const site of state.sites) {
+		if (site.owner === player) {
+			const def = STRUCTURES[site.kind]
+			list.push({x: site.x, z: site.z, r: site.status === 'active' ? def.vision : UNFINISHED.vision, touch: RULES.closeDetect + def.radius})
+		}
+	}
+	for (const flight of state.flights) {
+		if (flight.owner === player && flight.phase === 'over') {
+			list.push({x: flight.tx, z: flight.tz, r: VEHICLES.recon.flight.vision, touch: -1})
+		}
+	}
+	return list
+}
+
+const within = (list, x, z, key) => list.some(v => Math.hypot(v.x - x, v.z - z) <= v[key])
+export const seesGround = (list, x, z) => within(list, x, z, 'r')
+
+function seesUnit(state, list, unit) {
+	const hidden = state.terrain[cellAt(unit.x, unit.z)] === FOREST && unit.reveal <= 0
+	return within(list, unit.x, unit.z, hidden ? 'touch' : 'r')
+}
+
+export function explore(state, player, list) {
+	const {known} = state.players[player]
+	for (const v of list) {
+		eachCellNear(v.x, v.z, v.r, i => known[i] = state.terrain[i] + 1)
+	}
+}
+
+// Marks every object with the players who see it right now
+export function updateVision(state) {
+	for (const player of [0, 1]) {
+		const list = viewers(state, player)
+		for (const unit of state.units) {
+			unit.seen[player] = unit.owner === player || seesUnit(state, list, unit)
+		}
+		for (const thing of [...state.hqs, ...state.sites]) {
+			thing.seen[player] = thing.owner === player || seesGround(list, thing.x, thing.z)
+		}
+		for (const site of state.sites) {
+			site.found[player] ||= site.seen[player]
+		}
+		// Terrain changes rarely, so it doesn't need every step
+		if (state.step % 3 === 0) {
+			explore(state, player, list)
+		}
+	}
+}

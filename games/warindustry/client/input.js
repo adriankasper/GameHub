@@ -1,0 +1,290 @@
+// Mouse and keyboard: moving the camera, selecting and giving orders
+import {VEHICLES} from '../data.js'
+import {fits, footprint} from '../sim/factory.js'
+import {worldToFactory} from './scene.js'
+
+const PAN = {KeyW: [0, -1], ArrowUp: [0, -1], KeyS: [0, 1], ArrowDown: [0, 1], KeyA: [-1, 0], ArrowLeft: [-1, 0], KeyD: [1, 0], ArrowRight: [1, 0]}
+const COMMANDS = {KeyQ: 'attack', KeyE: 'defend', KeyR: 'retreat', KeyB: 'bombard', KeyM: 'move'}
+
+// game holds what the screen shares: view, selection, tool, act(), select(), setTool(), goHome(), goFactory(), goAlert()
+export function createInput(root, world, actors, game) {
+	const canvas = world.renderer.domElement
+	const box = document.createElement('div')
+	box.className = 'wi-select'
+	box.hidden = true
+	root.append(box)
+	const keys = new Set()
+	const groups = {}
+	const mouse = {x: innerWidth / 2, y: innerHeight / 2}
+	let drag = null
+
+	const own = () => game.view.units.filter(u => u.owner === game.view.side)
+	const selected = () => own().filter(u => game.selection.has(u.id))
+	const playing = () => game.view.winner === null
+
+	function nearest(list, x, y, limit, height = 1) {
+		let best = null
+		for (const item of list) {
+			const p = world.project(item.x, item.z, height)
+			const d = Math.hypot(p.x - x, p.y - y)
+			if (d < limit) {
+				limit = d
+				best = item
+			}
+		}
+		return best
+	}
+
+	// How many pixels a metre takes at the middle of the screen
+	const scale = () => innerHeight / (world.look.distance * 0.77)
+
+	function machineAt(x, y) {
+		const at = world.pick(x, y)
+		const cell = at && worldToFactory(game.view.side, at.x, at.z)
+		return cell && game.view.me.machines.find(m => {
+			const {w, h} = footprint(m)
+			return cell.x >= m.x && cell.x < m.x + w && cell.y >= m.y && cell.y < m.y + h
+		})
+	}
+
+	const enemyAt = (x, y) => nearest(game.view.units.filter(u => u.owner !== game.view.side), x, y, Math.max(16, scale() * 2.5)) ??
+		nearest([...game.view.sites.filter(s => s.side === 'enemy'), ...game.view.hqs.filter(h => h.owner !== game.view.side && h.seen)], x, y, scale() * 5, 2)
+	const siteAt = (x, y) => nearest(game.view.sites, x, y, Math.max(16, scale() * 4))
+
+	function order(name, x, y) {
+		const at = world.pick(x, y)
+		const units = selected()
+		if (!at || !units.length || !playing()) {
+			return
+		}
+		game.act({type: 'order', ids: units.map(u => u.id), order: name, ...at})
+		actors.ping(at.x, at.z, name)
+	}
+
+	// Right click does what makes sense for the thing under the cursor
+	function smartOrder(x, y) {
+		const units = selected()
+		if (!units.length || !playing()) {
+			return
+		}
+		const ids = units.map(u => u.id)
+		const enemy = enemyAt(x, y)
+		if (enemy) {
+			game.act({type: 'order', ids, order: 'focus', target: enemy.id})
+			actors.ping(enemy.x, enemy.z, 'focus')
+			return
+		}
+		const site = siteAt(x, y)
+		const trucks = units.filter(u => u.cargo)
+		if (site && trucks.length) {
+			game.act({type: 'order', ids: trucks.map(u => u.id), order: 'supply', site: site.id})
+			actors.ping(site.x, site.z, 'supply')
+			if (trucks.length === units.length) {
+				return
+			}
+		}
+		const at = world.pick(x, y)
+		if (at) {
+			game.act({type: 'order', ids: units.filter(u => !site || !u.cargo).map(u => u.id), order: 'move', ...at})
+			actors.ping(at.x, at.z, 'move')
+		}
+	}
+
+	function click(x, y, add) {
+		const unit = nearest(own(), x, y, Math.max(16, scale() * 2.5))
+		if (unit) {
+			game.select([unit.id], add)
+			return
+		}
+		const thing = siteAt(x, y) ?? nearest(game.view.hqs.filter(h => h.owner === game.view.side), x, y, scale() * 7, 2) ?? machineAt(x, y)
+		game.select(thing ? [thing.id] : [], false)
+	}
+
+	function boxSelect(add) {
+		const [x1, x2] = [drag.x, mouse.x].sort((a, b) => a - b)
+		const [y1, y2] = [drag.y, mouse.y].sort((a, b) => a - b)
+		const inside = own().filter(u => {
+			const p = world.project(u.x, u.z, 1)
+			return p.x >= x1 && p.x <= x2 && p.y >= y1 && p.y <= y2
+		})
+		// Dragging over an army shouldn't pick up the trucks passing through it
+		const fighters = inside.filter(u => VEHICLES[u.type].weapon)
+		game.select((fighters.length ? fighters : inside).map(u => u.id), add)
+	}
+
+	function ghostMachine() {
+		const at = world.pick(mouse.x, mouse.y)
+		if (!at) {
+			return null
+		}
+		const {machine, turned} = game.tool
+		const {w, h} = footprint({type: machine, turned})
+		const cell = worldToFactory(game.view.side, at.x, at.z)
+		return {type: machine, turned, x: Math.round(cell.x - w / 2), y: Math.round(cell.y - h / 2)}
+	}
+
+	function useTool(x, y, keep) {
+		const {tool} = game
+		if (tool.type === 'order') {
+			const site = tool.order === 'supply' && siteAt(x, y)
+			if (site) {
+				game.act({type: 'order', ids: selected().map(u => u.id), order: 'supply', site: site.id})
+			} else if (tool.order !== 'supply') {
+				order(tool.order, x, y)
+			}
+		} else if (tool.type === 'recon') {
+			const at = world.pick(x, y)
+			const plane = game.view.me.ready.find(r => r.type === 'recon')
+			if (at && plane) {
+				game.act({type: 'deploy', id: plane.id, ...at})
+				actors.ping(at.x, at.z, 'move')
+			}
+		} else if (tool.type === 'place') {
+			const {type, ...spot} = ghostMachine() ?? {}
+			if (!type || !fits(game.view.me.machines, {type, ...spot})) {
+				return
+			}
+			game.act({type: 'build', machine: type, ...spot})
+		}
+		if (!keep) {
+			game.setTool(null)
+		}
+	}
+
+	function onDown(e) {
+		mouse.x = e.clientX
+		mouse.y = e.clientY
+		if (e.button === 1) {
+			e.preventDefault()
+			drag = {pan: true}
+		} else if (e.button === 2) {
+			if (game.tool) {
+				game.setTool(null)
+			} else {
+				smartOrder(e.clientX, e.clientY)
+			}
+		} else if (game.tool) {
+			useTool(e.clientX, e.clientY, e.shiftKey)
+		} else {
+			drag = {x: e.clientX, y: e.clientY}
+		}
+	}
+
+	function onMove(e) {
+		mouse.x = e.clientX
+		mouse.y = e.clientY
+		if (drag?.pan) {
+			world.pan(-e.movementX / scale(), -e.movementY / scale())
+		} else if (drag && Math.hypot(mouse.x - drag.x, mouse.y - drag.y) > 6) {
+			box.hidden = false
+			Object.assign(box.style, {
+				left: `${Math.min(drag.x, mouse.x)}px`, top: `${Math.min(drag.y, mouse.y)}px`,
+				width: `${Math.abs(mouse.x - drag.x)}px`, height: `${Math.abs(mouse.y - drag.y)}px`
+			})
+		}
+	}
+
+	function onUp(e) {
+		if (drag && !drag.pan && e.button === 0) {
+			if (box.hidden) {
+				click(e.clientX, e.clientY, e.shiftKey)
+			} else {
+				boxSelect(e.shiftKey)
+			}
+		}
+		box.hidden = true
+		drag = null
+	}
+
+	// Every unit of the same kind on the screen
+	function onDouble(e) {
+		const unit = nearest(own(), e.clientX, e.clientY, Math.max(16, scale() * 2.5))
+		if (unit) {
+			game.select(own().filter(u => {
+				const p = world.project(u.x, u.z)
+				return u.type === unit.type && p.x > 0 && p.y > 0 && p.x < innerWidth && p.y < innerHeight
+			}).map(u => u.id), e.shiftKey)
+		}
+	}
+
+	function onKey(e) {
+		if (e.ctrlKey || e.metaKey || e.altKey) {
+			return
+		}
+		if (e.code.startsWith('Arrow') || e.code === 'Space') {
+			e.preventDefault()
+		}
+		keys.add(e.code)
+		if (e.repeat) {
+			return
+		}
+		const digit = /^Digit([1-9])$/.exec(e.code)?.[1]
+		if (digit) {
+			// Not Ctrl, browsers use that to switch tabs
+			if (e.shiftKey) {
+				groups[digit] = selected().map(u => u.id)
+			} else if (groups[digit]) {
+				game.select(groups[digit], false)
+			}
+		} else if (e.code === 'KeyR' && game.tool?.type === 'place') {
+			game.setTool({...game.tool, turned: !game.tool.turned})
+		} else if (COMMANDS[e.code]) {
+			game.command(COMMANDS[e.code])
+		} else if (e.code === 'KeyV') {
+			game.command('mode')
+		} else if (e.code === 'KeyX') {
+			game.command('stop')
+		} else if (e.code === 'KeyF') {
+			game.goFactory()
+		} else if (e.code === 'KeyH') {
+			game.goHome()
+		} else if (e.code === 'Space') {
+			game.goAlert()
+		} else if (e.code === 'Escape') {
+			if (game.tool) {
+				game.setTool(null)
+			} else {
+				game.select([], false)
+			}
+		}
+	}
+
+	const onKeyUp = e => keys.delete(e.code)
+	const onBlur = () => keys.clear()
+	const onWheel = e => {
+		e.preventDefault()
+		world.zoom(Math.exp(e.deltaY * 0.001))
+	}
+	const noMenu = e => e.preventDefault()
+
+	canvas.addEventListener('pointerdown', onDown)
+	canvas.addEventListener('dblclick', onDouble)
+	canvas.addEventListener('wheel', onWheel, {passive: false})
+	root.addEventListener('contextmenu', noMenu)
+	addEventListener('pointermove', onMove)
+	addEventListener('pointerup', onUp)
+	addEventListener('keydown', onKey)
+	addEventListener('keyup', onKeyUp)
+	addEventListener('blur', onBlur)
+
+	return {
+		draw(dt) {
+			const speed = world.look.distance * 1.1 * dt
+			for (const [key, [x, y]] of Object.entries(PAN)) {
+				if (keys.has(key)) {
+					world.pan(x * speed, y * speed)
+				}
+			}
+			const machine = game.tool?.type === 'place' ? ghostMachine() : null
+			actors.showGhost(machine, machine && fits(game.view.me.machines, machine))
+			canvas.style.cursor = game.tool ? 'crosshair' : ''
+		},
+		destroy() {
+			removeEventListener('pointermove', onMove)
+			removeEventListener('pointerup', onUp)
+			removeEventListener('keydown', onKey)
+			removeEventListener('keyup', onKeyUp)
+			removeEventListener('blur', onBlur)
+		}
+	}
+}

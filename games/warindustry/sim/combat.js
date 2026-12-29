@@ -1,0 +1,154 @@
+// Aiming, firing, shells and damage
+import {RULES, VEHICLES, HQ, STRUCTURES} from '../data.js'
+import {FIELD, FOREST, angleTo, cellAt, clamp, eachCellNear} from './grid.js'
+import {seesGround, viewers} from './vision.js'
+import {tell, warn} from './events.js'
+
+export const makeId = () => Math.random().toString(36).slice(2, 9)
+export const gap = (a, b) => Math.hypot(a.x - b.x, a.z - b.z)
+
+export function definition(thing) {
+	return thing.type ? VEHICLES[thing.type] : thing.kind ? STRUCTURES[thing.kind] : HQ
+}
+
+// Everything a player's units may shoot at, seen or not
+export function enemiesOf(state, player) {
+	return [...state.units, ...state.sites, state.hqs[1 - player]].filter(t => t.owner === 1 - player)
+}
+
+export const findEnemy = (state, player, id) => enemiesOf(state, player).find(t => t.id === id)
+
+// Distance to the edge, so big buildings can be hit from their outline
+export const reach = (from, target) => gap(from, target) - definition(target).radius
+
+export function pickTarget(state, shooter, weapon, extra = 0) {
+	let best = null
+	let bestScore = Infinity
+	for (const enemy of enemiesOf(state, shooter.owner)) {
+		if (!enemy.seen[shooter.owner]) {
+			continue
+		}
+		if (shooter.silent && !(shooter.hitBy === enemy.id && state.time - shooter.hitAt < RULES.silentMemory)) {
+			continue
+		}
+		const d = reach(shooter, enemy)
+		if (d > weapon.range + extra || d < (weapon.minRange ?? 0)) {
+			continue
+		}
+		// Things that shoot back come first, and switching targets back and forth wastes shots
+		const score = d + (definition(enemy).weapon ? 0 : 30) - (shooter.target === enemy.id ? 4 : 0)
+		if (score < bestScore) {
+			best = enemy
+			bestScore = score
+		}
+	}
+	return best
+}
+
+function destroy(state, target, by) {
+	for (const player of [0, 1]) {
+		if (target.seen[player]) {
+			tell(state, player, {type: 'boom', x: target.x, z: target.z, size: target.type ? 3 : 7})
+		}
+	}
+	if (target.type) {
+		state.units.splice(state.units.indexOf(target), 1)
+		state.wrecks.push({id: makeId(), type: target.type, x: target.x, z: target.z, rot: target.rot, left: RULES.wreckTime})
+		tell(state, target.owner, {type: 'text', tone: 'bad', text: `${VEHICLES[target.type].name} lost`, x: target.x, z: target.z})
+	} else if (target.kind) {
+		const {name} = STRUCTURES[target.kind]
+		tell(state, target.owner, {type: 'text', tone: 'bad', text: `${name} destroyed`, x: target.x, z: target.z})
+		// Artillery firing into the fog learns nothing about what it hit
+		if (target.seen[by]) {
+			tell(state, by, {type: 'text', tone: 'good', text: `Enemy ${name.toLowerCase()} destroyed`, x: target.x, z: target.z})
+		}
+		clearSite(target)
+	} else {
+		state.winner = by
+		state.reason = 'hq'
+	}
+}
+
+export function clearSite(site) {
+	Object.assign(site, {owner: null, kind: null, status: 'empty', delivered: 0, progress: 0, hp: 0, reload: 0, target: null})
+}
+
+export function damage(state, target, amount, shooterId, by) {
+	if (state.winner !== null || target.hp <= 0) {
+		return
+	}
+	target.hp -= amount
+	target.hitBy = shooterId
+	target.hitAt = state.time
+	if (target.hp <= 0) {
+		destroy(state, target, by)
+	} else if (!target.type) {
+		warn(state, target.owner, target.id, `${definition(target).name} is under attack`, target)
+	} else {
+		warn(state, target.owner, 'units', 'Units are under attack', target)
+	}
+}
+
+function fire(state, shooter, weapon, point, target) {
+	shooter.reload = weapon.reload
+	shooter.reveal = RULES.revealTime
+	if (weapon.shell) {
+		const angle = Math.random() * Math.PI * 2
+		const miss = Math.sqrt(Math.random()) * weapon.shell.scatter
+		const tx = point.x + Math.cos(angle) * miss
+		const tz = point.z + Math.sin(angle) * miss
+		const time = Math.hypot(tx - shooter.x, tz - shooter.z) / weapon.shell.speed
+		state.shells.push({id: makeId(), owner: shooter.owner, by: shooter.id, x: shooter.x, z: shooter.z, tx, tz, t: 0, time})
+	} else {
+		const factor = !target.type ? weapon.vsBuilding : definition(target).armored ? weapon.vsArmor : 1
+		damage(state, target, weapon.damage * (factor ?? 1), shooter.id, shooter.owner)
+	}
+	for (const player of [0, 1]) {
+		// Someone hit from out of sight sees the impact, but not where it came from
+		const from = shooter.seen[player] ? [shooter.x, shooter.z] : null
+		const to = target && !weapon.shell && target.seen[player] ? [target.x, target.z] : null
+		if (from || to) {
+			tell(state, player, {type: 'shot', from, to, heavy: weapon.damage > 20})
+		}
+	}
+}
+
+// Turns the gun towards a point and fires once it lines up
+export function engage(state, shooter, weapon, point, target, dt) {
+	const wanted = Math.atan2(point.x - shooter.x, point.z - shooter.z)
+	const part = weapon.fixed ? 'rot' : 'aim'
+	const off = angleTo(shooter[part], wanted)
+	shooter[part] += clamp(off, -weapon.aim * dt, weapon.aim * dt)
+	if (Math.abs(off) < 0.08 && shooter.reload <= 0) {
+		fire(state, shooter, weapon, point, target)
+	}
+}
+
+export function stepShells(state, dt) {
+	const {weapon} = VEHICLES.artillery
+	const {splash, clears} = weapon.shell
+	for (const shell of state.shells) {
+		shell.t += dt
+		if (shell.t < shell.time) {
+			continue
+		}
+		const at = {x: shell.tx, z: shell.tz}
+		for (const player of [0, 1]) {
+			if (player === shell.owner || seesGround(viewers(state, player), at.x, at.z)) {
+				tell(state, player, {type: 'boom', ...at, size: 5})
+			}
+		}
+		eachCellNear(at.x, at.z, clears, i => {
+			if (state.terrain[i] === FOREST) {
+				state.terrain[i] = FIELD
+			}
+		})
+		for (const enemy of enemiesOf(state, shell.owner)) {
+			const d = Math.max(0, reach(at, enemy))
+			if (d < splash) {
+				damage(state, enemy, weapon.damage * (1 - 0.7 * d / splash), shell.by, shell.owner)
+			}
+		}
+	}
+	state.shells = state.shells.filter(s => s.t < s.time)
+}

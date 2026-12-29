@@ -1,0 +1,297 @@
+.wi-root {
+	position: fixed;
+	inset: 0;
+	z-index: 10;
+	overflow: hidden;
+	background: #20251d;
+	font: 14px system-ui, sans-serif;
+	color: #eef1e8;
+	user-select: none;
+}
+
+.wi-root canvas {
+	display: block;
+}
+
+.wi-root [hidden] {
+	display: none;
+}
+
+.wi-ui {
+	position: absolute;
+	inset: 0;
+	pointer-events: none;
+}
+
+.wi-top > *, .wi-side, .wi-map, .wi-panel, .wi-hint, .wi-modal {
+	background: #161b15e8;
+	border: 1px solid #3b4438;
+	border-radius: 8px;
+	pointer-events: auto;
+}
+
+.wi-ui button {
+	border: 1px solid #4d5849;
+	border-radius: 6px;
+	background: #2b3329;
+	color: inherit;
+	font: inherit;
+	padding: 6px 10px;
+	cursor: pointer;
+}
+
+.wi-ui button:hover {
+	background: #3a4537;
+}
+
+.wi-ui button:focus-visible {
+	outline: 2px solid #ffd94a;
+}
+
+.wi-ui button.on {
+	background: #2f5f9e;
+	border-color: #6ba4ee;
+}
+
+.wi-ui button:disabled {
+	opacity: 0.45;
+	cursor: default;
+}
+
+.wi-ui button small {
+	display: block;
+	color: #b9c2b1;
+	font-size: 12px;
+}
+
+.wi-ui h3 {
+	margin: 0 0 6px;
+	font-size: 14px;
+	display: flex;
+	justify-content: space-between;
+	gap: 10px;
+}
+
+.wi-ui small {
+	color: #b9c2b1;
+	font-weight: normal;
+}
+
+.wi-ui p {
+	margin: 6px 0;
+	color: #d3dacb;
+}
+
+.wi-top {
+	position: absolute;
+	top: 10px;
+	left: 10px;
+	right: 10px;
+	display: flex;
+	justify-content: space-between;
+	align-items: flex-start;
+	gap: 10px;
+}
+
+.wi-stats, .wi-hqs {
+	display: flex;
+	gap: 16px;
+	padding: 8px 14px;
+	font-variant-numeric: tabular-nums;
+}
+
+.wi-stats .bad {
+	color: #ff8a7d;
+}
+
+.wi-me, .wi-score span {
+	color: #8ebcff;
+}
+
+.wi-foe, .wi-score .foe {
+	color: #ff8a7d;
+}
+
+.wi-score time {
+	margin: 0 10px;
+}
+
+.wi-top .wi-exit {
+	display: flex;
+	gap: 6px;
+	background: none;
+	border: 0;
+}
+
+.wi-side {
+	position: absolute;
+	top: 62px;
+	right: 10px;
+	width: 250px;
+	max-height: calc(100% - 82px);
+	overflow-y: auto;
+	padding: 10px 12px;
+	box-sizing: border-box;
+}
+
+.wi-side section + section {
+	margin-top: 10px;
+	padding-top: 10px;
+	border-top: 1px solid #3b4438;
+}
+
+.wi-side h3[data-act] {
+	cursor: pointer;
+}
+
+.wi-row, .wi-chips {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 6px;
+}
+
+.wi-side .wi-row button {
+	flex: 1;
+}
+
+.wi-chips {
+	margin: 6px 0;
+	gap: 4px;
+}
+
+.wi-ui .wi-chips button {
+	padding: 2px 7px;
+	font-size: 12px;
+}
+
+.wi-meter {
+	height: 6px;
+	margin: 6px 0;
+	border-radius: 3px;
+	background: #0b0e0a;
+	overflow: hidden;
+}
+
+.wi-meter i {
+	display: block;
+	height: 100%;
+	background: #6fdc7c;
+}
+
+.wi-meter.build i {
+	background: #f2c230;
+}
+
+.wi-meter.foe i {
+	background: #ff6b5e;
+}
+
+.wi-map {
+	position: absolute;
+	left: 10px;
+	bottom: 10px;
+	padding: 6px;
+}
+
+.wi-map canvas {
+	width: 264px;
+	height: 154px;
+	border-radius: 4px;
+	cursor: pointer;
+}
+
+.wi-map div {
+	display: flex;
+	gap: 6px;
+	margin-top: 6px;
+}
+
+.wi-map button {
+	flex: 1;
+	padding: 4px;
+}
+
+.wi-panel {
+	position: absolute;
+	left: 300px;
+	right: 272px;
+	bottom: 10px;
+	width: fit-content;
+	max-width: 680px;
+	margin: 0 auto;
+	padding: 10px 14px;
+	box-sizing: border-box;
+}
+
+.wi-hint {
+	position: absolute;
+	top: 62px;
+	left: 50%;
+	transform: translateX(-50%);
+	padding: 8px 14px;
+	pointer-events: none;
+}
+
+.wi-toasts {
+	position: absolute;
+	top: 62px;
+	left: 10px;
+	display: grid;
+	justify-items: start;
+	gap: 5px;
+}
+
+.wi-toasts div {
+	padding: 6px 12px;
+	border-radius: 6px;
+	background: #161b15e8;
+	border-left: 4px solid #6fdc7c;
+}
+
+.wi-toasts .bad {
+	border-color: #ff6b5e;
+}
+
+.wi-modal {
+	position: absolute;
+	top: 50%;
+	left: 50%;
+	transform: translate(-50%, -50%);
+	width: min(560px, calc(100% - 40px));
+	max-height: calc(100% - 40px);
+	overflow-y: auto;
+	padding: 18px 24px;
+	box-sizing: border-box;
+}
+
+.wi-modal h2 {
+	margin: 0 0 8px;
+}
+
+.wi-modal li {
+	margin: 6px 0;
+}
+
+.wi-select {
+	position: absolute;
+	border: 1px solid #8ebcff;
+	background: #8ebcff2e;
+	pointer-events: none;
+}
+
+.spectator .wi-stats, .spectator .wi-side, .spectator .wi-map, .spectator .wi-panel {
+	display: none;
+}
+
+@media (max-width: 980px) {
+	.wi-panel {
+		left: 300px;
+		right: 10px;
+	}
+
+	.wi-side {
+		width: 210px;
+		max-height: calc(100% - 290px);
+	}
+}

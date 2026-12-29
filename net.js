@@ -25,9 +25,23 @@ export async function connect({code, name, isHost, games, onUpdate, onHostLeft, 
 	// players is in lobby order, seats are the ids playing the running game
 	let snapshot = {players: [], proposal: null, ready: [], seats: [], gameId: null, state: null}
 
+	// Games with a view() function keep secrets: each player only gets what they may know
+	function snapshotFor(playerId) {
+		const game = games[snapshot.gameId]
+		return game?.view ? {...snapshot, state: game.view(snapshot.state, playerId)} : snapshot
+	}
+
 	function publish() {
-		sync.send(snapshot)
-		onUpdate(snapshot)
+		if (games[snapshot.gameId]?.view) {
+			for (const {id} of snapshot.players) {
+				if (id !== selfId) {
+					sync.send(snapshotFor(id), {target: id})
+				}
+			}
+		} else {
+			sync.send(snapshot)
+		}
+		onUpdate(snapshotFor(selfId))
 	}
 
 	function start(gameId) {
@@ -77,7 +91,7 @@ export async function connect({code, name, isHost, games, onUpdate, onHostLeft, 
 		if (!isHost) {
 			hello.send({name}, {target: peerId})
 		} else {
-			sync.send(snapshot, {target: peerId})
+			sync.send(snapshotFor(peerId), {target: peerId})
 		}
 	})
 
@@ -151,7 +165,7 @@ export async function connect({code, name, isHost, games, onUpdate, onHostLeft, 
 		snapshot.players.unshift({id: selfId, name})
 	}
 	// Deferred so the caller has the session before the first render
-	setTimeout(() => onUpdate(snapshot))
+	setTimeout(() => onUpdate(snapshotFor(selfId)))
 
 	return {
 		selfId,

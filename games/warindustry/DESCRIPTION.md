@@ -1,0 +1,540 @@
+# 1v1 Factory Warfare – Game Design Document
+
+## 1. Game Overview
+
+A 1v1 multiplayer factory-building and military strategy game.
+
+Each player operates a factory in a protected backline area. They use it to manufacture military vehicles, which they deploy onto a shared battlefield. Players must establish forward positions, gather intelligence, defend their territory and ultimately destroy the enemy HQ.
+
+### Core gameplay loop
+1. Build and expand your factory.
+2. Produce military vehicles.
+3. Deploy vehicles onto the battlefield.
+4. Explore the map and discover forward positions.
+5. Send supply trucks to construct forward infrastructure.
+6. Defend your positions and attack the opponent.
+7. Destroy the enemy HQ to win.
+
+### Game specifications
+- **Players:** 1v1.
+- **Match duration:** Approximately 10–20 minutes.
+- **Graphics:** 3D.
+- **Camera:** Top-down.
+- **Movement:** Vehicles move freely across the battlefield, not along fixed lanes.
+- **Map:** Randomly generated for every match.
+- **Multiplayer:** Both players share the same game state, but have independent fog of war.
+
+---
+
+## 2. Units and Vehicles
+
+All military units are vehicles or aircraft.
+
+### Offensive units
+
+| Unit | Characteristics | Role |
+|---|---|---|
+| Jeep with roof-mounted LMG | Fast movement, low damage | Reconnaissance, harassment and attacking weak targets |
+| Tank | Slow movement, heavy damage | Main frontline combat vehicle |
+| Artillery | Very slow, extremely long attack range, limited vision | Long-range bombardment and destroying fortified positions |
+| Recon plane | Flies over a designated area | Temporarily reveals fog of war |
+
+### Defensive and support units
+
+| Unit | Characteristics | Role |
+|---|---|---|
+| Supply truck | Carries resources to forward positions | Constructs and establishes forward infrastructure |
+| Radar tower | Large vision radius | Provides battlefield intelligence |
+
+Additional unit types can be introduced later if needed.
+
+---
+
+## 3. Terrain and Environment
+
+The battlefield contains different terrain types that affect vehicle movement, visibility and combat.
+
+### Forest
+- Completely conceals units from enemy vision unless an enemy gets extremely close, practically touching distance.
+- Forests can only be removed through artillery bombardment.
+- Artillery bombardment removes the trees, converting the forest into open field.
+- Forest terrain itself remains visible even when units inside it are concealed.
+- Radar cannot reveal vehicles hidden inside forests.
+
+### Open field
+- No concealment.
+- Units can see and engage enemies normally, provided they are within vision range.
+
+### Roads
+- Increase vehicle movement speed.
+- Should connect important locations without creating one overwhelmingly advantageous route.
+
+### Lakes
+- Ground vehicles cannot enter or cross lakes.
+- Lakes create obstacles and force players to consider alternative routes.
+- Lakes must never completely block access to the opponent.
+
+---
+
+## 4. Unit Control and Behaviour
+
+Players control individual units or groups through commands rather than direct steering.
+
+### Available commands
+
+- **Move:** Move to a designated location.
+- **Attack:** Move toward a designated location and engage enemies along the way.
+- **Defend:** Hold a designated location and automatically engage enemies.
+- **Retreat:** Withdraw toward a designated safe location.
+
+### Combat behaviour
+- Units automatically navigate around obstacles using pathfinding.
+- Units automatically attack enemies they can see and reach, depending on their current mode.
+- Units cannot shoot enemies they cannot currently see. Artillery is the exception.
+- Friendly units should avoid colliding with each other.
+- Every unit has:
+  - Health
+  - Movement speed
+  - Vision range
+  - Attack range
+  - Damage
+  - Weapon reload time
+- Weapons have reload times.
+- Units must face their targets before firing.
+- Different vehicles have different strengths and weaknesses.
+- Friendly fire is disabled.
+- Units continue executing their assigned orders after combat when appropriate.
+
+### Unit modes
+
+**Normal mode**
+- Automatically attacks any visible enemy.
+
+**Silent mode**
+- Does not automatically attack every visible enemy.
+- Only automatically attacks enemies that are currently attacking the unit.
+- This allows vehicles to remain concealed in forests without immediately revealing their position by firing.
+- A unit can still defend itself when discovered and attacked.
+
+### Artillery behaviour
+- Extremely long attack range but very limited vision.
+- Can bombard any selected location within its attack range, even if the location is inside the fog of war.
+- Does not need to see an enemy to fire.
+- Shells have travel time.
+- Direct hits damage vehicles and structures.
+- Misses and inaccurate shots can still damage nearby objects.
+- Artillery can destroy forests, removing trees and converting the terrain into open field.
+- Artillery has a long reload time.
+
+### Wreckage
+- Destroyed vehicles leave wreckage temporarily.
+- Wreckage eventually despawns.
+
+---
+
+## 5. Fog of War and Vision
+
+Each player has independent visibility.
+
+### General rules
+- Enemy factories, vehicles and defensive structures are hidden unless discovered.
+- Enemy HQ location is always faintly visible as a landmark.
+- Previously explored terrain remains visible.
+- Enemy units and buildings disappear from view when they are no longer within current vision.
+- Units provide vision around themselves.
+- Radar towers provide additional vision.
+- Recon planes temporarily reveal a designated area.
+
+### Forest concealment
+- Forests conceal vehicles even when the forest itself is visible.
+- Enemy vehicles inside forests are only detected at extremely close range.
+- Radar cannot reveal vehicles hidden inside forests.
+- Only very close-range detection can reveal forest-hidden vehicles.
+
+### Artillery exception
+- Artillery can bombard locations inside the fog of war.
+- Players select a location rather than a visible enemy target.
+- The player does not receive information about whether enemies are actually present at the selected location.
+
+---
+
+## 6. Factory and Production
+
+Factory building is one of the main gameplay mechanics.
+
+### Factory area
+- Each player has a dedicated factory area in their backline.
+- The factory area is separate from the HQ.
+- Enemy troops can never attack or enter the factory area.
+- Factory areas cannot be seen or tampered with by the enemy.
+- Machines can be placed freely on a building grid.
+- Machines occupy physical space.
+- Players can build multiple production machines.
+- Factory space is limited, forcing players to make decisions about their factory layout.
+
+### Factory specializations
+
+Different factories produce different types of vehicles.
+
+**Light vehicle factory**
+- Produces jeeps.
+- Produces supply trucks.
+
+**Heavy vehicle factory**
+- Produces tanks.
+- Produces artillery.
+
+**Aircraft factory**
+- Produces recon planes.
+
+### Production rules
+- Vehicles are produced inside the factory.
+- Production speed depends on the number and type of machines.
+- More advanced machines and units have higher resource costs.
+- Completed vehicles enter a deployment queue.
+- Players choose which deployment point to send completed vehicles from.
+- Vehicles can be deployed from the main base or constructed vehicle depots.
+
+### Factory balance
+- Players start with limited resources and basic production machines.
+- There should be no single universally optimal factory layout.
+- Different factory configurations should support different strategies.
+- Players should have to balance production capacity, available space and resource consumption.
+
+---
+
+## 7. Supply Trucks and Forward Construction
+
+Supply trucks transport resources from the main factory to forward positions.
+
+### Supply truck behaviour
+- Supply trucks transport resources from the main base to forward positions.
+- Players designate where trucks should deliver resources.
+- Supply trucks can be attacked and destroyed by enemy units.
+- A truck is considered used and despawns after successfully completing its objective of delivering a load of resources.
+
+### Forward positions
+
+Forward positions are predefined locations on the battlefield.
+
+- They start neutral and undiscovered.
+- A player must discover a position before sending a supply truck to it.
+- Players can construct infrastructure at these locations by delivering resources.
+- Forward positions can be destroyed by enemy attacks.
+- When a forward position is destroyed, it becomes neutral again.
+- Either player can subsequently construct infrastructure at that location.
+
+### Construction process
+- Each structure has a required resource amount.
+- Supply trucks deliver resources to the selected forward position.
+- Construction only begins once all required resources have been delivered.
+- Construction takes approximately 30 seconds after all resources arrive.
+- Example: A radio station requires a certain amount of resources. The player must deliver all required resources using supply trucks. Once everything has arrived, construction begins and takes approximately 30 seconds.
+
+### Forward position structures
+
+**Turret emplacement**
+- Medium vision radius.
+- Automatically attacks enemies within its range.
+- Provides defensive protection for the surrounding area.
+
+**Radio station**
+- Large vision radius.
+- Provides additional battlefield intelligence.
+
+**Vehicle depot**
+- Allows vehicles to be deployed closer to the frontline.
+- Has a small vision radius.
+
+---
+
+## 8. Map Generation
+
+The battlefield is randomly generated for every match.
+
+### Map layout
+- Two opposing bases are located on opposite sides of the map.
+- Both players have a factory area and an HQ.
+- HQs and factory areas remain in fixed, protected locations.
+- There are several possible routes between the bases.
+- The battlefield contains forests, open fields, roads, lakes and forward positions.
+- There are more forward positions near each player's base and fewer toward the centre of the map.
+- No hills or elevation mechanics.
+
+### Fairness requirements
+- Both players have equal distance to the central battlefield.
+- Both players have approximately equal access to forward positions.
+- Lakes cannot completely block access to the opponent.
+- Forests should create alternative concealed routes.
+- Roads should connect important locations without creating an overwhelmingly advantageous route.
+- Forward positions should be distributed fairly.
+
+### Random generation
+The map generator should create different battlefield layouts while maintaining the fairness requirements above.
+
+Terrain placement should produce meaningful strategic choices rather than random obstacles without purpose.
+
+---
+
+## 9. HQ and Win Condition
+
+Each player has an HQ located in their base area.
+
+- HQ has health and can be attacked by enemy vehicles.
+- Destroying the enemy HQ wins the match.
+- The factory is completely separate from the HQ.
+- Troops can never attack the factory.
+- The factory is protected and cannot be destroyed.
+- Players must defend their HQ while trying to destroy the opponent's HQ.
+
+---
+
+## 10. Vehicle Deployment
+
+- Vehicles are produced in the factory.
+- Completed vehicles enter a deployment queue.
+- Players choose which deployment point to send them from.
+- Vehicles can be deployed from the main base or constructed vehicle depots.
+- Vehicle depots allow players to deploy vehicles closer to the frontline.
+- Deployment locations should be visible and selectable through the game interface.
+
+---
+
+## 11. Multiplayer and Synchronization
+
+- The game is strictly 1v1.
+- Both players share the same battlefield and game state.
+- Both players have independent fog of war.
+- Combat must be synchronized between players.
+- Vehicle movement must be synchronized.
+- Factory production must be synchronized.
+- Forward construction must be synchronized.
+- Unit commands must be synchronized.
+- Each player must only receive information that their own vision allows them to see.
+
+The game should maintain consistent gameplay and combat outcomes for both players.
+
+---
+
+## 12. Match Duration and Balance
+
+- Target match duration: approximately 10–20 minutes.
+- Players start with limited resources and basic production machines.
+- Advanced machines and units require more resources.
+- Production speed depends on the number and type of machines.
+- Factory space is limited to encourage different production strategies.
+- Forward positions provide strategic advantages and encourage players to fight over territory.
+- No single unit or factory layout should be universally optimal.
+- Offensive, defensive, reconnaissance and logistical strategies should all be viable.
+
+---
+
+## 13. Important Design Principles
+
+1. **Factory strategy matters:** Players should be able to build different factory layouts that support different military strategies.
+2. **Information matters:** Vision, fog of war and forest concealment should create opportunities for reconnaissance and ambushes.
+3. **Territory matters:** Forward positions should provide meaningful advantages and encourage fighting across the battlefield.
+4. **Logistics matter:** Supply trucks should be important for establishing and maintaining forward infrastructure.
+5. **Every unit has a purpose:** Units should have distinct strengths, weaknesses and tactical uses.
+6. **Randomness creates replayability:** Battlefield generation should create different strategic situations in every match.
+7. **Fairness is essential:** Random maps must give both players comparable opportunities.
+8. **Keep the scope manageable:** Prioritize the core gameplay loop before introducing additional unit types or complicated mechanics.
+
+---
+
+# 14. Resource and Production System
+
+## Economy Overview
+
+The game uses two economic values:
+
+- **Materials:** The primary resource used to construct machines, manufacture vehicles and build forward positions.
+- **Power:** An operational requirement generated by power generators and consumed by factory machines.
+
+Materials are stored in the main factory. Power is not stored or transported; it is generated continuously and limits how many machines can operate simultaneously.
+
+The goal is to create an economy where players must balance resource generation, production capacity, power generation and available factory space.
+
+## Material Production
+
+Materials are generated inside the factory using resource extractors.
+
+### Resource extractor
+- Automatically generates materials over time.
+- Occupies factory grid space.
+- Requires power to operate.
+- Additional extractors increase material income.
+- Has a construction cost and takes time to build.
+
+Players can construct multiple extractors to increase their income.
+
+Materials accumulate in a shared factory storage.
+
+### Storage
+- All materials are stored in the main factory.
+- Machines and vehicles automatically consume materials when construction or production begins.
+- Storage has a maximum capacity.
+- Players cannot spend materials they do not have.
+- Storage capacity can be increased by constructing storage machines.
+
+## Power System
+
+Power is generated by power generators.
+
+### Power generator
+- Produces electricity continuously.
+- Occupies factory grid space.
+- Does not consume materials while operating.
+- Can be expanded by constructing additional generators.
+
+### Power consumption
+Different machines consume different amounts of power.
+
+- Resource extractors consume power.
+- Vehicle factories consume power.
+- Other production and processing machines may consume power.
+- If total power consumption exceeds available power, some machines must stop operating.
+
+Machines should have clear power requirements so players can plan their factory layouts.
+
+Power generation should be a strategic investment: building more generators provides room for expansion but takes up space that could otherwise be used for production.
+
+## Factory Machines
+
+Players can construct different machines on their factory grid.
+
+### Power generator
+- Produces electricity.
+- Does not require materials to operate.
+
+### Resource extractor
+- Generates materials over time.
+- Consumes power.
+
+### Light vehicle factory
+- Produces jeeps and supply trucks.
+- Consumes power while operating.
+- Has its own production queue.
+
+### Heavy vehicle factory
+- Produces tanks and artillery.
+- Consumes more power than a light vehicle factory.
+- Has its own production queue.
+
+### Aircraft factory
+- Produces recon planes.
+- Consumes power.
+- Has its own production queue.
+
+### Storage facility
+- Increases maximum material storage capacity.
+- Does not generate materials.
+
+Machines should have different construction costs, grid footprints, power requirements and production capabilities.
+
+## Vehicle Production
+
+Vehicles are manufactured inside their respective factories.
+
+### Production rules
+- Each vehicle has a material cost and production time.
+- The player selects which vehicle to manufacture.
+- Vehicles are added to the relevant factory's production queue.
+- Factories manufacture vehicles one at a time.
+- Multiple factories can manufacture vehicles simultaneously.
+- Production pauses if the factory does not have enough materials or power.
+- Materials are deducted when production begins.
+- Once production finishes, the vehicle enters the deployment queue.
+
+Players can change the production queue at any time. Cancelled production should refund a portion of the materials, depending on how much production has already completed.
+
+## Supply Truck Logistics
+
+Supply trucks transport materials from the main factory to forward positions.
+
+### Rules
+- Each supply truck carries a load of materials.
+- The player selects a discovered forward position as its destination.
+- The truck travels from the main base to the destination.
+- Upon arrival, its cargo is added to the forward position's construction resources.
+- The truck despawns after successfully delivering its cargo.
+- If destroyed before delivery, its cargo is lost.
+- Multiple trucks can be sent to the same destination.
+
+### Forward construction example
+
+A radio station requires a certain amount of material.
+
+1. The player sends supply trucks.
+2. Each truck delivers its cargo.
+3. Once all required materials have arrived, construction begins.
+4. Construction takes approximately 30 seconds.
+5. The radio station becomes operational.
+
+The player must therefore consider both the material cost and the time required to transport it.
+
+## Factory Strategy and Trade-offs
+
+There should be multiple viable approaches to factory building.
+
+### Economic expansion
+- Prioritize resource extractors and storage.
+- Generate more materials over time.
+- Expand military production later.
+- Stronger long-term economy, but weaker early military presence.
+
+### Light vehicle production
+- Prioritize light vehicle factories.
+- Produce many inexpensive jeeps and supply trucks.
+- Gain mobility and logistical flexibility.
+- Less effective against heavily armored enemies.
+
+### Heavy military production
+- Invest in heavy vehicle factories and power generation.
+- Produce tanks and artillery.
+- Stronger individual vehicles, but expensive and slower production.
+
+### Air reconnaissance
+- Invest in aircraft production.
+- Produce recon planes to reveal enemy movements and positions.
+- Sacrifice some ground vehicle production capacity.
+
+These strategies should have meaningful trade-offs rather than one strategy simply being better than the others.
+
+## Important Economy Rules
+
+- Materials are generated passively by resource extractors.
+- Power is generated by power generators.
+- Machines occupy limited factory grid space.
+- Machines require power to operate.
+- Materials are consumed by construction and vehicle production.
+- Supply trucks consume materials and transport them to forward positions.
+- Supply trucks despawn after successful delivery.
+- Vehicle production is automatic once queued.
+- Vehicles enter a deployment queue when completed.
+- Players can deploy vehicles from their main base or constructed vehicle depots.
+- Factory production continues while the player is fighting on the battlefield.
+- Factory areas are protected and cannot be attacked by the opponent.
+- Both players have independent economies and factory layouts.
+
+---
+
+## 15. Balancing Instructions
+
+All numerical game balance values should be determined during development and playtesting rather than treated as fixed design requirements.
+
+This includes:
+- Vehicle health, damage, movement speed, vision and attack ranges.
+- Weapon reload times and artillery accuracy.
+- Resource generation rates.
+- Power generation and consumption.
+- Machine construction costs and production times.
+- Vehicle costs and production times.
+- Supply truck carrying capacity and movement speed.
+- Forward structure resource requirements and construction times.
+- HQ health.
+- Factory grid size and machine footprints.
+
+The game should be balanced around the intended match duration and the goal of supporting multiple viable strategies.
+
+Avoid arbitrary hardcoded values scattered throughout the code. Keep balance values centralized in configurable game data so they can be adjusted easily during playtesting.

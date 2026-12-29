@@ -1,0 +1,143 @@
+// One player's factory: machines, power, materials and production. The enemy can't touch any of it
+import {FACTORY, MACHINES, VEHICLES} from '../data.js'
+import {makeId} from './combat.js'
+import {tell} from './events.js'
+
+const created = (type, x, y, turned = false) => ({id: makeId(), type, x, y, turned, built: 0, on: true, powered: false, queue: [], work: 0, paid: false, waiting: 0})
+
+export function createFactory() {
+	return {
+		materials: FACTORY.materials,
+		supply: 0,
+		usage: 0,
+		ready: [], // finished vehicles waiting to be deployed
+		machines: FACTORY.start.map(m => ({...created(m.type, m.x, m.y), built: 1}))
+	}
+}
+
+// Turning a machine swaps its sides
+export function footprint(machine) {
+	const {w, h} = MACHINES[machine.type]
+	return machine.turned ? {w: h, h: w} : {w, h}
+}
+
+export function fits(machines, machine) {
+	const {x, y} = machine
+	const {w, h} = footprint(machine)
+	return x >= 0 && y >= 0 && x + w <= FACTORY.cols && y + h <= FACTORY.rows && machines.every(m => {
+		const other = footprint(m)
+		return x >= m.x + other.w || m.x >= x + w || y >= m.y + other.h || m.y >= y + h
+	})
+}
+
+export const capacity = me =>
+	me.machines.reduce((sum, m) => sum + (m.built >= 1 ? MACHINES[m.type].storage ?? 0 : 0), FACTORY.storage)
+
+export function place(me, type, x, y, turned) {
+	const def = MACHINES[type]
+	const machine = created(type, x, y, turned)
+	if (!def || me.materials < def.cost || !fits(me.machines, machine)) {
+		return
+	}
+	me.materials -= def.cost
+	me.machines.push(machine)
+}
+
+// Unused work is paid back
+const refund = machine => machine.paid ? VEHICLES[machine.queue[0].type].cost * (1 - machine.work) : 0
+
+export function demolish(me, id) {
+	const machine = me.machines.find(m => m.id === id)
+	if (machine) {
+		me.materials += refund(machine) + MACHINES[machine.type].cost * FACTORY.demolishRefund
+		me.machines.splice(me.machines.indexOf(machine), 1)
+	}
+}
+
+export function toggle(me, id) {
+	const machine = me.machines.find(m => m.id === id)
+	if (machine) {
+		machine.on = !machine.on
+	}
+}
+
+export function enqueue(me, id, type) {
+	const machine = me.machines.find(m => m.id === id)
+	if (machine && MACHINES[machine.type].makes?.includes(type) && machine.queue.length < FACTORY.queueLimit) {
+		machine.queue.push({id: makeId(), type})
+	}
+}
+
+export function cancel(me, id, item) {
+	const machine = me.machines.find(m => m.id === id)
+	const index = machine?.queue.findIndex(q => q.id === item) ?? -1
+	if (index < 0) {
+		return
+	}
+	if (index === 0) {
+		me.materials += refund(machine)
+		machine.paid = false
+		machine.work = 0
+	}
+	machine.queue.splice(index, 1)
+}
+
+function wantsPower(me, machine) {
+	const def = MACHINES[machine.type]
+	if (machine.built < 1 || !machine.on || !def.power) {
+		return false
+	}
+	return def.income ? me.materials < capacity(me) : machine.queue.length > 0
+}
+
+// Whoever has waited longest is served first. Otherwise cheap jeeps would eat up what a tank is saving for
+function reservedBefore(me, machine) {
+	const others = me.machines.filter(m => m !== machine && m.powered && m.waiting && m.queue.length && (!machine.waiting || m.waiting < machine.waiting))
+	return others.reduce((sum, m) => sum + VEHICLES[m.queue[0].type].cost, 0)
+}
+
+export function stepFactory(state, player, dt) {
+	const me = state.players[player]
+	for (const m of me.machines) {
+		if (m.built < 1) {
+			m.built = Math.min(1, m.built + dt / MACHINES[m.type].time)
+		}
+	}
+	me.supply = me.machines.reduce((sum, m) => sum + (m.built >= 1 ? MACHINES[m.type].supply ?? 0 : 0), 0)
+	me.usage = 0
+	let left = me.supply
+	// Oldest first, so when power runs out it's the newest machines that stop
+	for (const m of me.machines) {
+		const def = MACHINES[m.type]
+		const wants = wantsPower(me, m)
+		m.powered = wants && def.power <= left
+		me.usage += wants ? def.power : 0
+		if (!m.powered) {
+			m.waiting = 0
+			continue
+		}
+		left -= def.power
+		if (def.income) {
+			me.materials = Math.min(capacity(me), me.materials + def.income * dt)
+			continue
+		}
+		const {type} = m.queue[0]
+		const vehicle = VEHICLES[type]
+		if (!m.paid && me.materials < vehicle.cost + reservedBefore(me, m)) {
+			m.waiting ||= state.time
+			continue
+		}
+		m.waiting = 0
+		if (!m.paid) {
+			me.materials -= vehicle.cost
+			m.paid = true
+		}
+		m.work += dt / vehicle.time
+		if (m.work >= 1) {
+			me.ready.push({id: m.queue.shift().id, type})
+			m.paid = false
+			m.work = 0
+			tell(state, player, {type: 'text', tone: 'good', text: `${vehicle.name} is ready to deploy`})
+		}
+	}
+}

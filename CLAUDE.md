@@ -28,6 +28,7 @@ export default {
 	createState(seats) {}, // JSON only; seats are the playing peer ids
 	onAction(state, playerId, action, players) {}, // host only: validate here, mutate state
 	tick(state, dt, players) {}, // optional, host only, for real-time games
+	view(state, playerId) {}, // optional: what this player may know. Render and mount get this instead of the state
 	// then ONE of:
 	render(el, state, {players, selfId, send}) {}, // simple games, redrawn on each update
 	mount(el, ctx) {} // returns {update(state, players), destroy(), debug}
@@ -39,6 +40,7 @@ export default {
 ## Rules of the architecture
 - The host owns the state. Clients only send actions; the host publishes the whole state back.
 - `players` passed to games are the seated ones, in lobby order. Everyone else spectates and their actions are dropped.
+- Games with hidden information need `view`: `net.js` then sends every player only their own view. The host's browser still holds everything.
 - `broadcast` is for fast data that isn't authoritative, such as positions.
 - Full screen games append their own root to `document.body`, load their own CSS and offer "Back to lobby" and "Leave".
 - Keep rules separate from rendering (see `games/quoridor/rules.js`).
@@ -46,4 +48,5 @@ export default {
 ## Testing
 - Run locally: `python -m http.server`, then open http://localhost:8000 in two tabs.
 - Quoridor rules: `node --test games/quoridor/rules.test.mjs`
+- War Industry rules: `node --test games/warindustry/*.test.mjs`. All balance values are in `games/warindustry/data.js`
 - Keep the host tab visible: hidden tabs are throttled.

@@ -1,0 +1,316 @@
+// Turns the latest view into moving models, health bars and effects
+import {FACTORY, HQ, STRUCTURES, VEHICLES} from '../data.js'
+import {angleTo} from '../sim/grid.js'
+import {footprint} from '../sim/factory.js'
+import {THREE, factoryToWorld} from './scene.js'
+import {ENEMY, MINE, machineModel, model, tint} from './models.js'
+
+const ORDER_COLOURS = {move: 0x7ee08a, attack: 0xff6b5e, focus: 0xff6b5e, bombard: 0xffa53d, defend: 0x6bb6ff, retreat: 0xf5e36b, supply: 0xd9b36b}
+const SIZES = {hq: HQ.radius + 1, site: 4}
+
+export function createActors({scene, camera}, side) {
+	const actors = new Map()
+	const effects = []
+	const wreckPaint = new THREE.MeshLambertMaterial({color: 0x2c2a27})
+	const landmark = new THREE.MeshBasicMaterial({color: ENEMY, transparent: true, opacity: 0.3, depthTest: false})
+	const ghostGood = new THREE.MeshBasicMaterial({color: 0x7ee08a, transparent: true, opacity: 0.55})
+	const ghostBad = new THREE.MeshBasicMaterial({color: 0xff6b5e, transparent: true, opacity: 0.55})
+	const barShape = new THREE.PlaneGeometry(1, 1)
+	const flash = new THREE.SphereGeometry(1, 12, 8)
+	let ghost = null
+	let ghostKey = ''
+
+	const paint = (color, opacity = 1) => new THREE.MeshBasicMaterial({color, transparent: true, opacity, depthTest: false, depthWrite: false})
+
+	// Bars and rings are drawn over trees, so units in a forest can still be found by their owner
+	function addMarks(actor, size, mine) {
+		const ring = new THREE.Mesh(new THREE.RingGeometry(size, size + 0.3, 32), paint(mine ? 0xffffff : 0xff6b5e))
+		ring.rotation.x = -Math.PI / 2
+		ring.position.y = 0.15
+		ring.renderOrder = 6
+		ring.visible = false
+		const bar = new THREE.Group()
+		bar.position.y = actor.height
+		bar.quaternion.copy(camera.quaternion)
+		const back = new THREE.Mesh(barShape, paint(0x101410, 0.8))
+		const fill = new THREE.Mesh(barShape, paint(mine ? 0x6fdc7c : 0xff6b5e))
+		const width = Math.max(2.6, size * 1.1)
+		back.scale.set(width + 0.2, 0.6, 1)
+		fill.scale.set(width, 0.36, 1)
+		back.renderOrder = 7
+		fill.renderOrder = 8
+		bar.add(back, fill)
+		actor.root.add(ring, bar)
+		Object.assign(actor, {ring, bar, fill, width})
+	}
+
+	function addActor(key, look, {mine, size, height, marks = true}) {
+		const {group, turret} = model(look, mine)
+		const root = new THREE.Group()
+		root.add(group)
+		scene.add(root)
+		const actor = {root, body: group, turret, look, height: height ?? 3.4, fresh: true, goal: {x: 0, z: 0, y: 0, rot: 0, aim: 0}}
+		if (marks) {
+			addMarks(actor, size, mine)
+		}
+		actors.set(key, actor)
+		return actor
+	}
+
+	function remove(key) {
+		const actor = actors.get(key)
+		scene.remove(actor.root)
+		// Shared shapes stay, marks belong to one actor
+		actor.ring?.geometry.dispose()
+		for (const m of [actor.ring, actor.fill, actor.bar?.children[0], actor.line]) {
+			m?.material.dispose()
+		}
+		if (actor.line) {
+			scene.remove(actor.line)
+			actor.line.geometry.dispose()
+		}
+		actors.delete(key)
+	}
+
+	function setBar(actor, share, always) {
+		actor.bar.visible = always || share < 0.995
+		actor.fill.scale.x = Math.max(0.01, actor.width * share)
+		actor.fill.position.x = (share - 1) * actor.width / 2
+	}
+
+	// Get the actor for a key, replaced when it should look different
+	function ensure(key, look, options, alive) {
+		alive.add(key)
+		if (actors.has(key) && actors.get(key).look !== look) {
+			remove(key)
+		}
+		return actors.get(key) ?? addActor(key, look, options)
+	}
+
+	function showOrder(actor, unit, selected) {
+		const show = selected && unit.order
+		if (!actor.line && show) {
+			const shape = new THREE.BufferGeometry()
+			shape.setAttribute('position', new THREE.Float32BufferAttribute(6, 3))
+			actor.line = new THREE.Line(shape, new THREE.LineBasicMaterial({transparent: true, opacity: 0.6, depthTest: false}))
+			actor.line.renderOrder = 6
+			actor.line.frustumCulled = false
+			scene.add(actor.line)
+		}
+		if (actor.line) {
+			actor.line.visible = !!show
+			if (show) {
+				actor.line.material.color.set(ORDER_COLOURS[unit.order.type])
+				actor.lineTo = unit.order
+			}
+		}
+	}
+
+	function sync(view, selection) {
+		const alive = new Set()
+		for (const u of view.units) {
+			const def = VEHICLES[u.type]
+			const mine = u.owner === side
+			const actor = ensure(u.id, u.type, {mine, size: def.radius + 0.4}, alive)
+			Object.assign(actor.goal, {x: u.x, z: u.z, rot: u.rot, aim: u.aim})
+			setBar(actor, u.hp / def.hp, selection.has(u.id))
+			actor.ring.visible = selection.has(u.id) || !!u.silent
+			// Silent units keep a purple ring, so it's clear why they don't shoot
+			actor.ring.material.color.set(u.silent ? 0xc58bff : mine ? 0xffffff : 0xff6b5e)
+			actor.ring.material.opacity = selection.has(u.id) ? 1 : 0.5
+			showOrder(actor, u, selection.has(u.id))
+		}
+		for (const h of view.hqs) {
+			const mine = h.owner === side
+			const actor = ensure(h.id, 'hq', {mine, size: SIZES.hq, height: 11}, alive)
+			Object.assign(actor.goal, {x: h.x, z: h.z, rot: mine === (side === 0) ? Math.PI / 2 : -Math.PI / 2, aim: h.aim ?? 0})
+			setBar(actor, (h.hp ?? HQ.hp) / HQ.hp, h.seen)
+			actor.ring.visible = selection.has(h.id)
+			if (actor.seen !== h.seen) {
+				// Out of sight it is only a faint outline above the fog
+				remove(h.id)
+				const next = ensure(h.id, 'hq', {mine, size: SIZES.hq, height: 11}, alive)
+				next.seen = h.seen
+				Object.assign(next.goal, actor.goal)
+				setBar(next, (h.hp ?? HQ.hp) / HQ.hp, h.seen)
+				if (!h.seen) {
+					tint(next.body, landmark).traverse(o => o.renderOrder = 9)
+				}
+			}
+		}
+		for (const s of view.sites) {
+			const look = s.side === 'unknown' || !s.kind ? 'pad' : s.status === 'active' ? s.kind : 'works'
+			const mine = s.side === 'mine'
+			const actor = ensure(s.id, look, {mine, size: SIZES.site, height: 6}, alive)
+			Object.assign(actor.goal, {x: s.x, z: s.z, rot: 0, aim: s.aim ?? 0})
+			setBar(actor, s.kind ? s.hp / STRUCTURES[s.kind].hp : 1, false)
+			actor.ring.visible = true
+			actor.ring.material.color.set(mine ? MINE : s.side === 'enemy' ? ENEMY : s.side === 'neutral' ? 0xffffff : 0x9aa294)
+			actor.ring.material.opacity = selection.has(s.id) ? 1 : 0.45
+		}
+		for (const s of view.shells) {
+			alive.add(s.id)
+			if (!actors.has(s.id)) {
+				const root = new THREE.Mesh(flash, new THREE.MeshBasicMaterial({color: 0x1a1a1a}))
+				root.scale.setScalar(0.45)
+				scene.add(root)
+				actors.set(s.id, {root, look: 'shell', fresh: true, goal: {}})
+			}
+			Object.assign(actors.get(s.id).goal, {x: s.x, z: s.z, y: s.y})
+		}
+		for (const f of view.flights) {
+			const actor = ensure(f.id, 'recon', {mine: f.owner === side, marks: false}, alive)
+			Object.assign(actor.goal, {x: f.x, z: f.z, y: 16, rot: f.rot})
+		}
+		for (const w of view.wrecks) {
+			const key = `w${w.id}`
+			const isNew = !actors.has(key)
+			const actor = ensure(key, w.type, {mine: true, marks: false}, alive)
+			if (isNew) {
+				tint(actor.body, wreckPaint)
+				actor.body.rotation.z = 0.12
+			}
+			Object.assign(actor.goal, {x: w.x, z: w.z, rot: w.rot, y: -0.15})
+		}
+		for (const m of view.me.machines) {
+			const {w, h} = footprint(m)
+			const at = factoryToWorld(side, m.x + w / 2, m.y + h / 2)
+			alive.add(m.id)
+			if (!actors.has(m.id)) {
+				// Grid columns run along z, rows along x
+				const body = machineModel(m.type, h * FACTORY.cell, w * FACTORY.cell)
+				const root = new THREE.Group()
+				root.add(body)
+				scene.add(root)
+				const actor = {root, body, look: m.type, fresh: true, height: 7, goal: {rot: 0}}
+				addMarks(actor, Math.max(w, h) * 1.5, true)
+				actors.set(m.id, actor)
+			}
+			const actor = actors.get(m.id)
+			Object.assign(actor.goal, {x: at.x, z: at.z})
+			actor.body.scale.y = 0.15 + 0.85 * m.built
+			// An idle machine has nothing to show
+			setBar(actor, m.built < 1 ? m.built : m.work || 1, false)
+			actor.fill.material.color.set(m.built < 1 ? 0xf2c230 : 0x6fdc7c)
+			actor.ring.visible = selection.has(m.id) || !m.on
+			actor.ring.material.color.set(m.on ? 0xffffff : 0xff6b5e)
+		}
+		for (const key of [...actors.keys()]) {
+			if (!alive.has(key)) {
+				remove(key)
+			}
+		}
+	}
+
+	function addEffect(object, life, update) {
+		scene.add(object)
+		effects.push({object, life, age: 0, update})
+	}
+
+	function play(event) {
+		if (event.type === 'boom') {
+			const ball = new THREE.Mesh(flash, new THREE.MeshBasicMaterial({color: 0xffb347, transparent: true, depthWrite: false}))
+			ball.position.set(event.x, 0.8, event.z)
+			ball.renderOrder = 9
+			addEffect(ball, 0.55, k => {
+				ball.scale.setScalar(event.size * (0.3 + 0.7 * Math.sqrt(k)))
+				ball.material.opacity = 0.9 * (1 - k)
+				ball.material.color.setRGB(1, 0.7 - k * 0.45, 0.28 * (1 - k))
+			})
+		} else if (event.type === 'shot') {
+			const {from, to, heavy} = event
+			if (from && to) {
+				const line = new THREE.Line(new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(from[0], 1.7, from[1]), new THREE.Vector3(to[0], 1.2, to[1])]),
+					new THREE.LineBasicMaterial({color: heavy ? 0xffd98a : 0xfff3b8, transparent: true, depthTest: false}))
+				line.renderOrder = 9
+				addEffect(line, heavy ? 0.16 : 0.08, k => line.material.opacity = 1 - k)
+			}
+			for (const [at, size] of [[from, heavy ? 0.9 : 0.45], [to, heavy ? 1.1 : 0.4]]) {
+				if (at) {
+					const spark = new THREE.Mesh(flash, new THREE.MeshBasicMaterial({color: 0xffe08a, transparent: true}))
+					spark.position.set(at[0], 1.5, at[1])
+					addEffect(spark, 0.14, k => spark.scale.setScalar(size * (1 - k * 0.6)))
+				}
+			}
+		}
+	}
+
+	return {
+		sync, play,
+		// Shows where an order was given
+		ping(x, z, type) {
+			const ring = new THREE.Mesh(new THREE.RingGeometry(0.8, 1, 24), paint(ORDER_COLOURS[type] ?? 0xffffff))
+			ring.rotation.x = -Math.PI / 2
+			ring.position.set(x, 0.2, z)
+			ring.renderOrder = 9
+			addEffect(ring, 0.5, k => {
+				ring.scale.setScalar(3.5 - 2.5 * k)
+				ring.material.opacity = 1 - k
+			})
+		},
+		// The machine about to be placed, or nothing
+		showGhost(machine, good) {
+			const key = machine ? `${machine.type}${machine.turned}` : ''
+			if (key !== ghostKey) {
+				if (ghost) {
+					scene.remove(ghost)
+				}
+				ghostKey = key
+				const size = machine && footprint(machine)
+				ghost = machine ? machineModel(machine.type, size.h * FACTORY.cell, size.w * FACTORY.cell) : null
+				if (ghost) {
+					scene.add(ghost)
+				}
+			}
+			if (ghost) {
+				const {w, h} = footprint(machine)
+				const at = factoryToWorld(side, machine.x + w / 2, machine.y + h / 2)
+				ghost.position.set(at.x, 0, at.z)
+				tint(ghost, good ? ghostGood : ghostBad)
+			}
+		},
+		draw(dt) {
+			const k = 1 - Math.exp(-dt * 11)
+			for (const actor of actors.values()) {
+				const {root, body, turret, goal} = actor
+				const step = actor.fresh ? 1 : k
+				actor.fresh = false
+				root.position.x += (goal.x - root.position.x) * step
+				root.position.z += (goal.z - root.position.z) * step
+				root.position.y += ((goal.y ?? 0) - root.position.y) * step
+				if (body) {
+					body.rotation.y += angleTo(body.rotation.y, goal.rot) * step
+					if (turret) {
+						actor.aim = (actor.aim ?? goal.aim) + angleTo(actor.aim ?? goal.aim, goal.aim) * step
+						turret.rotation.y = actor.aim - body.rotation.y
+					}
+				}
+				actor.bar?.quaternion.copy(camera.quaternion)
+				if (actor.line?.visible) {
+					const {position} = actor.line.geometry.attributes
+					position.setXYZ(0, root.position.x, 0.5, root.position.z)
+					position.setXYZ(1, actor.lineTo.x, 0.5, actor.lineTo.z)
+					position.needsUpdate = true
+				}
+			}
+			for (const e of [...effects]) {
+				e.age += dt
+				if (e.age >= e.life) {
+					effects.splice(effects.indexOf(e), 1)
+					scene.remove(e.object)
+					e.object.material.dispose()
+					if (e.object.geometry !== flash) {
+						e.object.geometry.dispose()
+					}
+				} else {
+					e.update(e.age / e.life)
+				}
+			}
+		},
+		reset() {
+			for (const key of [...actors.keys()]) {
+				remove(key)
+			}
+		}
+	}
+}
