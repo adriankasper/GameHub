@@ -278,3 +278,10 @@ main .board button {
 	height: 80px;
 	font-size: 2rem;
 }
+
+#version {
+	text-align: center;
+	font-size: 0.75rem;
+	color: var(--muted);
+	opacity: 0.6;
+}
