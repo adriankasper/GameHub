@@ -1,5 +1,5 @@
 // The panels around the battlefield. Everything here is drawn from the player's own view
-import {FACTORY, HQ, MACHINES, RULES, STRUCTURES, VEHICLES} from '../data.js'
+import {AI, FACTORY, HQ, MACHINES, RULES, STRUCTURES, VEHICLES} from '../data.js'
 import {price, salvage} from '../sim/factory.js'
 import {GROUPS, LOUDEST} from './sound.js'
 
@@ -312,6 +312,9 @@ export function createUI(root, game, {leave, endGame}) {
 
 	function hint() {
 		const {tool} = game
+		if (game.view.choosing) {
+			return spectator ? `${safe(game.names[0])} is choosing an opponent` : ''
+		}
 		if (game.world?.flying) {
 			return 'WASD to fly, drag to look around, E and Q for up and down, Shift for speed · C to leave'
 		}
@@ -323,7 +326,16 @@ export function createUI(root, game, {leave, endGame}) {
 		return `${text} · Esc to cancel`
 	}
 
+	const choice = `
+		<h2>Choose your opponent</h2>
+		<p>The computer plays by the same rules as you: no extra materials, and the same fog of war.</p>
+		<div class="wi-opponents">${Object.entries(AI).map(([level, {name, about}]) => button(`${name}<small>${about}</small>`, {type: 'opponent', level})).join('')}
+			${button('Practice<small>An empty enemy base, nobody attacks you</small>', {type: 'opponent', level: null})}</div>`
+
 	function modal(view) {
+		if (view.choosing && !spectator && !help) {
+			return choice
+		}
 		if (view.winner === null) {
 			return help ? `${spectator ? WATCH_HELP : HELP}${SOUND_SLIDERS}<div class="wi-row">${button('Close', {ui: 'help'})}</div>` : ''
 		}

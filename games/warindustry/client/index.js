@@ -1,6 +1,6 @@
 // Puts the screen together: takes views from the host, sends actions back
 import {CELLS} from '../sim/grid.js'
-import {MAP, VEHICLES} from '../data.js'
+import {AI, MAP, VEHICLES} from '../data.js'
 import {FACTORY_VIEW, createScene, facing} from './scene.js'
 import {createActors} from './actors.js'
 import {createFog} from './fog.js'
@@ -22,7 +22,13 @@ export function mount(el, {state, players, send, leave, endGame}) {
 	const spectator = side < 0
 	// Spectators see the first player on the left, in blue
 	const home = Math.max(0, side)
-	const names = state.ids.map(id => players.find(p => p.id === id)?.name ?? (id ? 'Player' : 'Practice'))
+	const names = state.ids.map(id => players.find(p => p.id === id)?.name ?? 'Player')
+	// A lone player picks the opponent after the game has opened
+	const nameOpponent = ({ids, choosing, ai}) => {
+		if (!ids[1]) {
+			names[1] = ai ? `${AI[ai].name} AI` : choosing ? '' : 'Practice'
+		}
+	}
 	const game = {
 		view: state,
 		spectator,
@@ -37,7 +43,6 @@ export function mount(el, {state, players, send, leave, endGame}) {
 		factories: () => spectator ? game.view.factories.map((me, side) => ({side, me})) : [{side, me: game.view.me}]
 	}
 	const ui = createUI(root, game, {leave, endGame})
-	ui.names(names[home], names[1 - home])
 
 	const world = createScene(root, side)
 	const actors = createActors(world, side)
@@ -136,6 +141,8 @@ export function mount(el, {state, players, send, leave, endGame}) {
 			dirty = {...everything}
 		}
 		game.view = next
+		nameOpponent(next)
+		ui.names(names[home], names[1 - home])
 		if (rematch) {
 			opening()
 		}

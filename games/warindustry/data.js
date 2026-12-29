@@ -75,3 +75,51 @@ export const MACHINES = {
 	heavy: {name: 'Heavy vehicle factory', cost: 300, time: 25, w: 3, h: 3, power: 6, makes: ['tank', 'artillery']},
 	aircraft: {name: 'Aircraft factory', cost: 250, time: 20, w: 4, h: 2, power: 4, makes: ['recon']}
 }
+
+// The computer opponent. No level gets extra materials or sees through the fog, they only play better.
+// machines and sites: [from which second it is wanted, what]. Generators are added when power runs short.
+// Values of armies are in materials
+export const AI = {
+	easy: {
+		name: 'Easy', about: 'Expands slowly and attacks late, in small groups',
+		think: 4, // seconds between decisions
+		machines: [[90, 'extractor'], [270, 'heavy']],
+		sites: [[180, 'turret'], [480, 'turret']],
+		lookouts: 7, // how many places to search for positions
+		scouts: 1, // how many jeeps do that at once
+		jeeps: 4,
+		heavies: ['tank'], // what heavy factories make, in turn
+		army: 8, // most armed vehicles at once
+		guard: 30, guardLimit: 300, // army it wants before expanding further, per minute played. The limit applies after the first attack
+		firstAttack: 540, wave: 300, waveGrowth: 100, waveLimit: 600,
+		giveUp: 0 // retreats when less than this share of an attack is left
+	},
+	medium: {
+		name: 'Medium', about: 'Takes positions and attacks regularly with tanks',
+		think: 2,
+		machines: [[0, 'extractor'], [60, 'extractor'], [120, 'heavy'], [300, 'extractor'], [420, 'heavy']],
+		sites: [[60, 'turret'], [200, 'turret'], [360, 'turret']],
+		lookouts: 9,
+		scouts: 2,
+		jeeps: 4,
+		heavies: ['tank', 'tank', 'tank', 'artillery'],
+		army: 20,
+		guard: 60, guardLimit: 400,
+		firstAttack: 270, wave: 550, waveGrowth: 250, waveLimit: 1800,
+		giveUp: 0.25
+	},
+	hard: {
+		name: 'Hard', about: 'Builds tanks early and strikes with a large army, then takes territory',
+		think: 0.7,
+		machines: [[0, 'extractor'], [0, 'extractor'], [60, 'heavy'], [180, 'extractor'], [260, 'heavy'], [420, 'heavy'], [540, 'extractor']],
+		sites: [[150, 'turret'], [230, 'turret'], [310, 'depot'], [400, 'turret'], [500, 'turret']],
+		lookouts: 13,
+		scouts: 2,
+		jeeps: 2,
+		heavies: ['tank', 'tank', 'tank', 'tank', 'tank', 'tank', 'tank', 'artillery'],
+		army: 34,
+		guard: 150, guardLimit: 500,
+		firstAttack: 200, wave: 1200, waveGrowth: 300, waveLimit: 3000,
+		giveUp: 0.35
+	}
+}

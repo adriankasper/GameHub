@@ -109,7 +109,7 @@ export function view(state, playerId) {
 	const over = state.winner !== null
 	const shared = {
 		side: player, ids: state.ids, round: state.round, time: short(state.time), winner: state.winner, reason: state.reason, votes: state.votes,
-		practice: !state.ids[1]
+		choosing: state.choosing, ai: state.ai?.level ?? null
 	}
 	if (player < 0) {
 		return spectatorView(state, shared, n)

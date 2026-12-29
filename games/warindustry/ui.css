@@ -291,6 +291,17 @@
 	margin: 0 0 8px;
 }
 
+.wi-opponents {
+	display: grid;
+	gap: 8px;
+	margin-top: 14px;
+}
+
+.wi-ui .wi-opponents button {
+	padding: 10px 14px;
+	text-align: left;
+}
+
 .wi-sounds {
 	display: grid;
 	grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));

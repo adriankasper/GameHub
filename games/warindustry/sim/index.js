@@ -1,5 +1,5 @@
 // The whole match. Runs on the host only; players see it through view.js
-import {HQ, HQ_X, MACHINES, RULES, VEHICLES, STRUCTURES} from '../data.js'
+import {AI, HQ, HQ_X, MACHINES, RULES, VEHICLES, STRUCTURES} from '../data.js'
 import {CELLS, DEPTH, WIDTH, cellAt, cellX, cellZ, clamp} from './grid.js'
 import {generateMap} from './map.js'
 import {nearestFree} from './path.js'
@@ -7,6 +7,7 @@ import {updateVision} from './vision.js'
 import {findEnemy, makeId, stepShells} from './combat.js'
 import {createUnit, formation, giveOrder, stepUnits} from './units.js'
 import {createSite, stepBuildings} from './sites.js'
+import {createAI, think} from './ai.js'
 import {cancel, createFactory, demolish, enqueue, place, stepFactory, toggle} from './factory.js'
 
 const STEP = 0.1
@@ -14,8 +15,11 @@ const STEP = 0.1
 export function createState(seats = [], seed = Math.floor(Math.random() * 1e9)) {
 	const map = generateMap(seed)
 	const state = {
-		// A lone player gets an empty enemy base to practise on
 		ids: [seats[0] ?? null, seats[1] ?? null],
+		// A lone player first picks an opponent, the match waits for that
+		choosing: !!seats[0] && !seats[1],
+		// The computer opponent, or null. Without one the enemy base stays empty
+		ai: null,
 		round: 0,
 		time: 0,
 		rest: 0,
@@ -91,7 +95,7 @@ export function tick(state, dt, players) {
 	state.rest += dt
 	while (state.rest >= STEP - 1e-6) {
 		state.rest -= STEP
-		if (state.winner === null) {
+		if (state.winner === null && !state.choosing) {
 			step(state, STEP)
 		}
 	}
@@ -111,6 +115,9 @@ function step(state, dt) {
 	}
 	state.wrecks = state.wrecks.filter(w => w.left > 0)
 	updateVision(state)
+	if (state.ai) {
+		think(state, 1, state.ai, action => ACTIONS[action.type](state, 1, action))
+	}
 }
 
 const ACTIONS = {
@@ -203,6 +210,11 @@ export function onAction(state, playerId, action) {
 			if (state.votes.length === state.ids.filter(Boolean).length) {
 				Object.assign(state, createState(state.ids), {round: state.round + 1})
 			}
+		}
+	} else if (state.choosing) {
+		if (action.type === 'opponent' && (action.level === null || Object.hasOwn(AI, action.level))) {
+			state.choosing = false
+			state.ai = action.level && createAI(action.level)
 		}
 	} else if (state.winner === null && Object.hasOwn(ACTIONS, action.type)) {
 		ACTIONS[action.type](state, player, action)

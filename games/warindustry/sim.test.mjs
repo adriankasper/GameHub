@@ -3,9 +3,10 @@ import assert from 'node:assert/strict'
 import {createState, onAction, tick} from './sim/index.js'
 import {view} from './sim/view.js'
 import {createUnit} from './sim/units.js'
+import {createAI, think} from './sim/ai.js'
 import {updateVision} from './sim/vision.js'
 import {CELLS, FIELD, FOREST, LAKE, cellAt} from './sim/grid.js'
-import {HQ, MACHINES, RULES, STRUCTURES, VEHICLES} from './data.js'
+import {AI, HQ, MACHINES, RULES, STRUCTURES, VEHICLES} from './data.js'
 
 const PLAYERS = [{id: 'a'}, {id: 'b'}]
 
@@ -487,4 +488,95 @@ test('a hit from out of sight does not tell what fired', () => {
 	}
 	assert.deepEqual([shots(1)[0].from, shots(1)[0].by], [null, null])
 	assert.equal(shots(0)[0].by, 'tank')
+})
+
+// A lone player who does nothing, against the computer
+function alone(level, seconds, check) {
+	const state = createState(['a'], 2)
+	act(state, 'a', {type: 'opponent', level})
+	for (let i = 0; i < seconds * 10 && state.winner === null; i++) {
+		tick(state, 0.1, [PLAYERS[0]])
+		check?.(state)
+	}
+	return state
+}
+
+test('a lone player picks the opponent before the match starts', () => {
+	const state = createState(['a'], 1)
+	run(state, 2, [PLAYERS[0]])
+	assert.deepEqual([state.time, view(state, 'a').choosing], [0, true])
+	placeFree(state, 'a')
+	assert.equal(state.players[0].machines.length, 0)
+	for (const level of ['toString', undefined, 5]) {
+		act(state, 'a', {type: 'opponent', level})
+		assert.ok(state.choosing)
+	}
+	act(state, 'a', {type: 'opponent', level: 'medium'})
+	act(state, 'a', {type: 'opponent', level: 'easy'})
+	run(state, 2, [PLAYERS[0]])
+	assert.deepEqual([view(state, 'a').choosing, view(state, 'a').ai], [false, 'medium'], 'and cannot change it later')
+	assert.ok(state.time > 1)
+	state.winner = 0
+	act(state, 'a', {type: 'rematch'})
+	assert.deepEqual([state.round, state.choosing, state.ai], [1, true, null])
+})
+
+test('two players never get a computer opponent', () => {
+	const state = createState(['a', 'b'], 1)
+	act(state, 'a', {type: 'opponent', level: 'hard'})
+	assert.deepEqual([state.choosing, state.ai], [false, null])
+})
+
+test('practice leaves the enemy base empty', () => {
+	const state = alone(null, 60)
+	assert.deepEqual([state.ai, state.players[1].machines.length, state.winner], [null, 0, null])
+})
+
+for (const level of Object.keys(AI)) {
+	test(`the ${level} computer builds, attacks and wins against an idle player`, () => {
+		let firstHit = null
+		const state = alone(level, 1200, s => {
+			assert.ok(s.players[1].materials >= 0)
+			firstHit ??= s.hqs[0].hp < HQ.hp ? s.time : null
+		})
+		assert.equal(state.winner, 1)
+		assert.ok(firstHit > AI[level].firstAttack)
+		assert.ok(state.players[1].machines.length > 4)
+		assert.deepEqual(JSON.parse(JSON.stringify(state)), state)
+	})
+}
+
+test('the computer supplies and holds forward positions', () => {
+	const state = alone('medium', 400)
+	assert.ok(state.sites.some(s => s.owner === 1 && s.status === 'active'))
+})
+
+test('the computer does not react to what it cannot see', () => {
+	const state = setup()
+	const ai = createAI('hard')
+	const tank = add(state, 'tank', 1, 100, 0)
+	const hidden = add(state, 'tank', 0, 60, 0)
+	const orders = []
+	const listen = () => {
+		orders.length = 0
+		ai.next = 0
+		updateVision(state)
+		think(state, 1, ai, action => orders.push(action))
+		return orders.some(o => o.order === 'attack' && o.ids.includes(tank.id))
+	}
+	Object.assign(state.sites[7], {x: 100, z: 10, owner: 1, kind: 'depot', status: 'active', hp: 350})
+	assert.ok(!listen())
+	hidden.x = 85
+	assert.ok(listen())
+	state.terrain.fill(FOREST)
+	assert.ok(!listen())
+})
+
+test('nothing about the computer\'s plans is sent to the player', () => {
+	const state = alone('hard', 100)
+	const text = JSON.stringify(view(state, 'a'))
+	assert.ok(!text.includes('squad') && !text.includes('enemySites'))
+	for (const machine of state.players[1].machines) {
+		assert.ok(!text.includes(machine.id))
+	}
 })

@@ -16,7 +16,7 @@ Each player operates a factory in a protected backline area. They use it to manu
 7. Destroy the enemy HQ to win.
 
 ### Game specifications
-- **Players:** 1v1.
+- **Players:** 1v1, or one player against the computer.
 - **Match duration:** Approximately 10–20 minutes.
 - **Graphics:** 3D.
 - **Camera:** Top-down.
@@ -314,6 +314,12 @@ Each player has an HQ located in their base area.
 - Each player must only receive information that their own vision allows them to see.
 
 The game should maintain consistent gameplay and combat outcomes for both players.
+
+### Playing alone
+- A lone player chooses an opponent before the match starts: an easy, medium or hard computer, or practice against an empty base.
+- The match waits until the choice is made. A rematch asks again.
+- The computer follows the same rules as a player: no extra materials, and only what its own side can see.
+- Difficulties differ in how fast the computer decides, how it grows its economy, and when and how strongly it attacks.
 
 ---
 
