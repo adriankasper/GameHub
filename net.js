@@ -24,9 +24,6 @@ export async function connect({code, name, isHost, games, onUpdate, onHostLeft, 
 	let hostId = null
 	// players is in lobby order, seats are the ids playing the running game
 	let snapshot = {players: [], proposal: null, ready: [], seats: [], gameId: null, state: null}
-	// Kicked users stay out for as long as this room is open
-	const banned = new Set()
-	const userIds = new Map()
 
 	function publish() {
 		sync.send(snapshot)
@@ -76,12 +73,9 @@ export async function connect({code, name, isHost, games, onUpdate, onHostLeft, 
 		publish()
 	}
 
-	room.onPeerJoin(({peerId, userId}) => {
-		userIds.set(peerId, userId)
+	room.onPeerJoin(({peerId}) => {
 		if (!isHost) {
 			hello.send({name}, {target: peerId})
-		} else if (banned.has(userId)) {
-			kick.send(true, {target: peerId})
 		} else {
 			sync.send(snapshot, {target: peerId})
 		}
@@ -95,11 +89,10 @@ export async function connect({code, name, isHost, games, onUpdate, onHostLeft, 
 		}
 	})
 
-	hello.onMessage((data, {peerId, userId}) => {
-		if (!isHost || banned.has(userId) || snapshot.players.some(p => p.id === peerId)) {
+	hello.onMessage((data, {peerId}) => {
+		if (!isHost || snapshot.players.some(p => p.id === peerId)) {
 			return
 		}
-		userIds.set(peerId, userId)
 		snapshot.players.push({id: peerId, name: String(data.name).slice(0, 16)})
 		publish()
 	})
@@ -204,7 +197,6 @@ export async function connect({code, name, isHost, games, onUpdate, onHostLeft, 
 		},
 		kick(playerId) {
 			if (isHost && playerId !== selfId) {
-				banned.add(userIds.get(playerId))
 				kick.send(true, {target: playerId})
 				remove(playerId)
 			}
