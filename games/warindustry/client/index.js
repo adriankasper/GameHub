@@ -59,9 +59,9 @@ export function mount(el, {state, players, spectators, selfId, send, leave, endG
 	const actors = createActors(world, side)
 	const sound = createSound(world)
 	ui.useSound(sound)
-	const fog = createFog(world.fogCanvas)
+	const fog = createFog()
 	const known = new Array(CELLS).fill(0)
-	const minimap = createMinimap(ui.map, side, world.fogCanvas, (x, z) => world.goTo(x, z))
+	const minimap = createMinimap(ui.map, side, fog.canvas, (x, z) => world.goTo(x, z))
 	let seenEvents = 0
 	let alert = null
 	// The changed part of the map that still has to be painted
@@ -221,8 +221,9 @@ export function mount(el, {state, players, spectators, selfId, send, leave, endG
 		input.draw(dt)
 		actors.draw(dt)
 		if (sinceMap > 0.05) {
-			fog.draw(known, sinceMap, game.view.winner !== null)
-			world.fogChanged()
+			if (fog.draw(known, sinceMap, game.view.winner !== null)) {
+				world.setFog(fog.cover)
+			}
 			minimap.draw(game.view, world.look, alert?.until > now ? alert : null)
 			sinceMap = 0
 		}

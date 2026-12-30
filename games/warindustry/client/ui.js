@@ -3,6 +3,7 @@ import {AI, FACTORY, HQ, MACHINES, RULES, STRUCTURES, VEHICLES} from '../data.js
 import {canRally, isWorking, loadPrice, price, salvage, siteIncome, vehiclePrice} from '../sim/factory.js'
 import {fullHealth} from '../sim/sites.js'
 import {summary} from './summary.js'
+import {saveSetting, settings} from './settings.js'
 import {GROUPS, LOUDEST} from './sound.js'
 
 const BUILD_GROUPS = [['Economy', ['extractor', 'generator', 'storage']], ['Vehicle factories', ['light', 'heavy', 'aircraft']]]
@@ -71,6 +72,10 @@ const SOUND_SLIDERS = `
 	<div class="wi-sounds">${Object.entries(GROUPS).map(([id, {name}]) =>
 		`<label><span>${name}</span><input type="range" min="0" max="${LOUDEST}" step="0.05" data-sound="${id}"><output></output></label>`).join('')}</div>`
 
+const option = (name, title, about) =>
+	`<label class="wi-option"><input type="checkbox" data-option="${name}" ${settings[name] ? 'checked' : ''}><span>${title}<small>${about}</small></span></label>`
+const graphics = () => `<h3>Graphics</h3>${option('simpleFog', 'Simple fog', 'Flat fog instead of clouds. Try this if the game is not running smoothly')}`
+
 const attribute = action => `data-act='${JSON.stringify(action)}'`
 const button = (label, action, {off = false, on = false, title = ''} = {}) =>
 	`<button ${attribute(action)} title="${title}" class="${on ? 'on' : ''}" ${off ? 'disabled' : ''}>${label}</button>`
@@ -109,8 +114,6 @@ export function createUI(root, game, {leave, endGame}) {
 	// Whether the results are put aside to look at the battlefield
 	let aside = false
 	let sound = null
-	// The option for solo matches. Kept for the next one
-	let noCost = false
 
 	// Only touch the page when something changed
 	function put(name, html) {
@@ -139,8 +142,8 @@ export function createUI(root, game, {leave, endGame}) {
 		}
 	})
 	page.addEventListener('change', ({target}) => {
-		if (target.dataset.option === 'noCost') {
-			noCost = target.checked
+		if (target.dataset.option) {
+			saveSetting(target.dataset.option, target.checked)
 			update()
 		}
 		if (target.dataset.sound) {
@@ -443,16 +446,16 @@ export function createUI(root, game, {leave, endGame}) {
 	const choice = () => `
 		<h2>Choose your opponent</h2>
 		<p>The computer plays by the same rules as you: no extra materials, and the same fog of war.</p>
-		<div class="wi-opponents">${Object.entries(AI).map(([level, {name, about}]) => button(`${name}<small>${about}</small>`, {type: 'opponent', level, noCost})).join('')}
-			${button('Practice<small>An empty enemy base, nobody attacks you</small>', {type: 'opponent', level: null, noCost})}</div>
-		<label class="wi-option"><input type="checkbox" data-option="noCost" ${noCost ? 'checked' : ''}><span>Everything is free<small>Machines, vehicles and supplies cost you no materials. The computer still pays</small></span></label>`
+		<div class="wi-opponents">${Object.entries(AI).map(([level, {name, about}]) => button(`${name}<small>${about}</small>`, {type: 'opponent', level, noCost: settings.noCost})).join('')}
+			${button('Practice<small>An empty enemy base, nobody attacks you</small>', {type: 'opponent', level: null, noCost: settings.noCost})}</div>
+		${option('noCost', 'Everything is free', 'Machines, vehicles and supplies cost you no materials. The computer still pays')}`
 
 	function modal(view) {
 		if (view.choosing && !spectator && !help) {
 			return choice()
 		}
 		if (view.winner === null || help) {
-			return help ? `${spectator ? WATCH_HELP : HELP}${SOUND_SLIDERS}<div class="wi-row">${button('Close', {ui: 'help'})}</div>` : ''
+			return help ? `${spectator ? WATCH_HELP : HELP}${graphics()}${SOUND_SLIDERS}<div class="wi-row">${button('Close', {ui: 'help'})}</div>` : ''
 		}
 		const won = view.winner === view.side
 		const winner = safe(game.names[view.winner])

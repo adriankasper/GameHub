@@ -334,6 +334,10 @@ Each player has an HQ located in their base area.
 - The game is strictly 1v1.
 - Both players share the same battlefield and game state.
 - Both players have independent fog of war.
+- Unexplored land lies under thick clouds that hide everything. Explored land out of sight is grey under a thin haze: the terrain shows, but nothing about what is there now.
+- Seen from above, clouds never cover land that is in sight.
+- Help has a simple fog setting for slower computers: the same rules, drawn flat.
+- The browser remembers the settings: sound volume and levels, simple fog, and the "everything is free" option.
 - Combat must be synchronized between players.
 - Vehicle movement must be synchronized.
 - Factory production must be synchronized.

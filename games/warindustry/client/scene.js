@@ -2,6 +2,7 @@
 import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js'
 import {FACTORY, HQ_X, MAP} from '../data.js'
 import {CELLS, DEPTH, FOREST, LAKE, ROAD, WIDTH, cellX, cellZ, clamp} from '../sim/grid.js'
+import {createMist} from './mist.js'
 import {buildScenery, heightAt} from './scenery.js'
 
 export {THREE}
@@ -85,7 +86,8 @@ export function createScene(root, side) {
 	root.prepend(renderer.domElement)
 
 	const scene = new THREE.Scene()
-	scene.background = new THREE.Color(0xa9bcc4)
+	// Not a background of the scene, or drawing the marks above the fog would wipe everything else
+	renderer.setClearColor(0xa9bcc4)
 	scene.fog = new THREE.Fog(0xa9bcc4, 450, 1100)
 	buildScenery(scene)
 	scene.add(new THREE.HemisphereLight(0xeaf2ff, 0x5a5a40, 1.5))
@@ -189,16 +191,8 @@ export function createScene(root, side) {
 		}
 	}
 
-	const fogCanvas = document.createElement('canvas')
-	fogCanvas.width = MAP.cols
-	fogCanvas.height = MAP.rows
-	const fogTexture = new THREE.CanvasTexture(fogCanvas)
-	// Drawn over everything, so trees in the fog get dark too
-	const fog = flat(WIDTH, DEPTH, new THREE.MeshBasicMaterial({map: fogTexture, transparent: true, depthTest: false, depthWrite: false, fog: false}), 0, 0.1, 0)
-	fog.renderOrder = 5
-	fog.receiveShadow = false
-
 	const camera = new THREE.PerspectiveCamera(42, 1, 1, 2600)
+	const mist = createMist(renderer, scene, camera)
 	const f = facing(side)
 	const look = {x: -f * (HQ_X - 14), z: 0, distance: 85}
 	const goal = {...look}
@@ -214,6 +208,7 @@ export function createScene(root, side) {
 		renderer.setSize(innerWidth, innerHeight)
 		camera.aspect = innerWidth / innerHeight
 		camera.updateProjectionMatrix()
+		mist.resize()
 	}
 
 	function pickGround(x, y) {
@@ -222,7 +217,8 @@ export function createScene(root, side) {
 	}
 
 	return {
-		scene, camera, renderer, fogCanvas, look, resize, openCompounds,
+		scene, camera, renderer, look, resize, openCompounds,
+		setFog: mist.setCover,
 		// Screen position to battlefield position
 		pick: pickGround,
 		// Battlefield position to screen position
@@ -239,7 +235,6 @@ export function createScene(root, side) {
 			ground.needsUpdate = true
 			plantTrees(known)
 		},
-		fogChanged: () => fogTexture.needsUpdate = true,
 		// Directions are as seen on the screen
 		pan(right, down) {
 			goal.x = clamp(goal.x + right * f, -FACTORY_X, FACTORY_X)
@@ -269,8 +264,6 @@ export function createScene(root, side) {
 				const {x, y, z} = camera.position
 				fly = {x, y, z, yaw: f > 0 ? Math.PI : 0, pitch: -PITCH}
 			}
-			// Seen from the side, the fog may no longer cover what stands in front of it
-			fog.material.depthTest = !!fly
 		},
 		turn(dx, dy) {
 			fly.yaw -= dx * 0.004
@@ -304,7 +297,7 @@ export function createScene(root, side) {
 			sun.shadow.camera.updateProjectionMatrix()
 			sun.position.set(look.x - 45, 100, look.z - 35)
 			sun.target.position.set(look.x, 0, look.z)
-			renderer.render(scene, camera)
+			mist.render(dt)
 		},
 		destroy() {
 			scene.traverse(o => {
@@ -312,6 +305,7 @@ export function createScene(root, side) {
 				o.material?.map?.dispose()
 				o.material?.dispose?.()
 			})
+			mist.destroy()
 			renderer.dispose()
 			renderer.forceContextLoss()
 		}
