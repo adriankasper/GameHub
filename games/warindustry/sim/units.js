@@ -16,7 +16,7 @@ export function createUnit(type, owner, x, z) {
 	return {
 		id: makeId(), type, owner, x, z, rot, aim: rot, hp: VEHICLES[type].hp, silent: false, order: null,
 		path: null, goal: null, stuck: 0, near: FAR, reload: 0, reveal: 0, target: null, hitBy: null, hitAt: -99,
-		seen: [owner === 0, owner === 1], cargo: 0
+		seen: [owner === 0, owner === 1], cargo: 0, repairing: false
 	}
 }
 

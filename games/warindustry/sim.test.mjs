@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import {createState, onAction, tick} from './sim/index.js'
 import {view} from './sim/view.js'
 import {createUnit} from './sim/units.js'
+import {isWorking} from './sim/factory.js'
 import {createAI, think} from './sim/ai.js'
 import {updateVision} from './sim/vision.js'
 import {CELLS, FIELD, FOREST, LAKE, cellAt} from './sim/grid.js'
@@ -109,14 +110,17 @@ test('fog hides enemies, and forests hide them until touching distance', () => {
 	assert.ok(sees())
 })
 
-test('radio stations and recon planes do not see into forests', () => {
+test('recon planes see into forests, radio stations do not', () => {
 	const state = setup()
 	const tank = add(state, 'tank', 1, 20, 0)
 	Object.assign(state.sites[0], {x: 0, z: 0, owner: 0, kind: 'radio', status: 'active', hp: 250})
-	state.flights.push({id: 'f', owner: 0, x: 20, z: 0, tx: 20, tz: 0, rot: 0, phase: 'over', t: 0})
+	state.flights.push({id: 'f', type: 'recon', owner: 0, x: 20, z: 0, tx: 20, tz: 0, rot: 0, phase: 'over', t: 0})
 	updateVision(state)
 	assert.ok(tank.seen[0])
 	state.terrain.fill(FOREST)
+	updateVision(state)
+	assert.ok(tank.seen[0])
+	state.flights = []
 	updateVision(state)
 	assert.ok(!tank.seen[0])
 })
@@ -259,11 +263,11 @@ test('trucks build a depot, vehicles deploy from it, and it can be destroyed and
 	site.found[0] = site.found[1] = true
 	act(state, 'a', {type: 'plan', site: site.id, kind: 'depot'})
 	state.players[0].materials = 500
-	for (let i = 0; i < 3; i++) {
+	for (let i = 0; i < 2; i++) {
 		state.players[0].ready.push({id: `t${i}`, type: 'truck'})
 		act(state, 'a', {type: 'deploy', id: `t${i}`, point: 'base', site: site.id})
 	}
-	assert.equal(state.players[0].materials, 200, 'cargo comes from storage')
+	assert.equal(state.players[0].materials, 300, 'cargo comes from storage')
 	run(state, 20)
 	assert.equal(site.status, 'building')
 	assert.equal(state.units.length, 0, 'used trucks are gone')
@@ -280,6 +284,9 @@ test('trucks build a depot, vehicles deploy from it, and it can be destroyed and
 	state.units = []
 	const truck = add(state, 'truck', 1, site.x + 20, site.z)
 	order(state, 'b', [truck], 'supply', {site: site.id})
+	assert.equal(truck.order, null, 'first it has to be decided what to build')
+	act(state, 'b', {type: 'plan', site: site.id, kind: 'turret'})
+	order(state, 'b', [truck], 'supply', {site: site.id})
 	run(state, 10)
 	assert.deepEqual([site.owner, site.kind, site.status], [1, 'turret', 'delivering'])
 })
@@ -291,7 +298,9 @@ test('a recon plane reveals an area once', () => {
 	act(state, 'a', {type: 'deploy', id: 'p', x: 0, z: 0})
 	run(state, 6)
 	assert.ok(truck.seen[0])
-	run(state, 25)
+	run(state, 20)
+	assert.ok(truck.seen[0], 'for a good while')
+	run(state, 20)
 	assert.ok(!truck.seen[0])
 	assert.equal(state.flights.length, 0)
 })
@@ -579,4 +588,117 @@ test('nothing about the computer\'s plans is sent to the player', () => {
 	for (const machine of state.players[1].machines) {
 		assert.ok(!text.includes(machine.id))
 	}
+})
+
+// Bombs the middle of what stands there. Returns the health that was lost
+function bombing(state, things) {
+	const before = things.map(t => t.hp)
+	state.players[0].ready.push({id: 'b', type: 'bomber'})
+	const x = things.reduce((sum, t) => sum + t.x, 0) / things.length
+	const z = things.reduce((sum, t) => sum + t.z, 0) / things.length
+	act(state, 'a', {type: 'deploy', id: 'b', x, z})
+	run(state, 25)
+	assert.equal(state.flights.length, 0)
+	return things.reduce((sum, t, i) => sum + before[i] - Math.max(0, t.hp), 0)
+}
+
+test('bombers hurt groups of tanks, but not buildings', () => {
+	const state = setup()
+	const tanks = Array.from({length: 9}, (_, i) => add(state, 'tank', 1, -40 + i % 3 * 5, Math.floor(i / 3) * 5))
+	const group = bombing(state, tanks)
+	assert.ok(group > 900, `${group}`)
+	const site = Object.assign(state.sites[5], {x: 0, z: 0, owner: 1, kind: 'turret', status: 'active', hp: 400})
+	assert.ok(bombing(state, [site]) < 100)
+	assert.ok(bombing(state, [state.hqs[1]]) < 200)
+})
+
+test('a truck repairs a damaged position, and is kept if nothing is damaged', () => {
+	const state = setup()
+	const site = Object.assign(state.sites[1], {x: 0, z: 0, owner: 0, kind: 'turret', status: 'active', hp: 50})
+	site.found[0] = true
+	const [first, second] = [add(state, 'truck', 0, 12, 0), add(state, 'truck', 0, -12, 0)]
+	order(state, 'a', [first], 'supply', {site: site.id})
+	run(state, 4)
+	assert.equal(site.hp, STRUCTURES.turret.hp)
+	order(state, 'a', [second], 'supply', {site: site.id})
+	run(state, 4)
+	assert.deepEqual(state.units, [second])
+})
+
+test('vehicles are repaired near the HQ and depots, but not in a fight', () => {
+	const state = setup()
+	Object.assign(state.sites[1], {x: 0, z: 0, owner: 0, kind: 'depot', status: 'active', hp: 350})
+	const spots = [[state.hqs[0].x + 15, 0], [10, 0], [60, 60]]
+	const [home, front, alone, hit] = [...spots, [-10, 0]].map(([x, z]) => add(state, 'tank', 0, x, z))
+	for (const u of [home, front, alone, hit]) {
+		u.hp = 100
+	}
+	hit.hitAt = 0
+	run(state, 5)
+	assert.ok(home.hp > 100 && front.hp > 100)
+	assert.deepEqual([alone.hp, hit.hp], [100, 100])
+	run(state, 60)
+	assert.equal(front.hp, VEHICLES.tank.hp)
+})
+
+test('supplies need a decision first, and it is asked for again after a loss', () => {
+	const state = setup()
+	const me = state.players[0]
+	const site = state.sites[1]
+	site.found[0] = true
+	me.ready.push({id: 't', type: 'truck'}, {id: 't2', type: 'truck'})
+	act(state, 'a', {type: 'deploy', id: 't', point: 'base', site: site.id})
+	assert.deepEqual([state.units.length, me.ready.length, me.materials], [0, 2, 300])
+	assert.equal(view(state, 'a').sites.find(s => s.id === site.id).plan, null)
+	act(state, 'a', {type: 'plan', site: site.id, kind: 'radio'})
+	act(state, 'a', {type: 'deploy', id: 't', point: 'base', site: site.id})
+	run(state, 25)
+	assert.deepEqual([site.kind, site.status], ['radio', 'building'], 'one load is enough')
+	assert.deepEqual(me.plans, {})
+})
+
+test('when the match is over everyone sees everything', () => {
+	const state = createState(['a', 'b'], 3)
+	placeFree(state, 'b')
+	run(state, 1)
+	assert.equal(view(state, 'a').stats, null)
+	assert.ok(!view(state, 'a').factories)
+	state.winner = 1
+	for (const id of ['a', 'b', 'someone']) {
+		const seen = view(state, id)
+		assert.ok(!Object.values(seen.terrain).join('').includes('0'))
+		assert.equal(seen.units.length, state.units.length)
+		assert.equal(seen.factories[1].machines.length, 3)
+		assert.equal(seen.stats.length, 2)
+	}
+})
+
+test('the match statistics add up', () => {
+	const state = setup()
+	const [me, foe] = state.players
+	const jeep = add(state, 'jeep', 1, 10, 0)
+	add(state, 'tank', 0, 0, 0)
+	run(state, 10)
+	assert.ok(!state.units.includes(jeep))
+	assert.deepEqual([me.stats.destroyed, foe.stats.lost, Math.round(me.stats.damage)], [1, {jeep: 1}, VEHICLES.jeep.hp])
+	assert.ok(Math.abs(me.stats.earned - 10 * MACHINES.extractor.income) < 0.01)
+	const light = me.machines.find(m => m.type === 'light')
+	act(state, 'a', {type: 'queue', id: light.id, vehicle: 'jeep'})
+	run(state, 9)
+	assert.deepEqual(me.stats.built, {jeep: 1})
+})
+
+test('machines only count as working while they do something', () => {
+	const state = setup()
+	const me = state.players[0]
+	const working = () => me.machines.filter(m => isWorking(me, m)).map(m => m.type)
+	run(state, 1)
+	assert.deepEqual(working(), ['generator', 'extractor'])
+	act(state, 'a', {type: 'queue', id: me.machines[2].id, vehicle: 'jeep'})
+	run(state, 1)
+	assert.deepEqual(working(), ['generator', 'extractor', 'light'])
+	me.machines[2].queue = []
+	me.materials = 500
+	run(state, 1)
+	assert.deepEqual(working(), [], 'nothing to do with a full storage')
 })

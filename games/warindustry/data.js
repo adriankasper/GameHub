@@ -15,7 +15,9 @@ export const RULES = {
 	defendLeash: 12, // how far Defend strays from its post
 	deliverRange: 8,
 	positionIncome: 1, // materials per second for each finished forward position, needs no power
-	startUnits: ['jeep', 'jeep']
+	startUnits: ['jeep', 'jeep'],
+	// Near the HQ or a depot vehicles are repaired: this share of their health per second, once nobody hit them for a while
+	repair: {range: 14, share: 0.03, delay: 6}
 }
 
 export const VEHICLES = {
@@ -36,7 +38,13 @@ export const VEHICLES = {
 		// fixed: the whole vehicle has to stop and face the target
 		weapon: {range: 70, minRange: 12, damage: 120, reload: 8, aim: 1, fixed: true, shell: {speed: 35, scatter: 4, splash: 5, clears: 4}}
 	},
-	recon: {name: 'Recon plane', cost: 120, time: 30, flight: {speed: 40, vision: 25, time: 12}}
+	// Planes are gone after one flight. The recon plane is the only thing that sees into forests from afar
+	recon: {name: 'Recon plane', cost: 60, time: 20, flight: {speed: 40, vision: 45, time: 30}},
+	// Made for tanks standing close together. vsBuilding keeps it from replacing artillery
+	bomber: {
+		name: 'Bomber', cost: 180, time: 35, flight: {speed: 45, radius: 12, bombs: 10},
+		bomb: {damage: 115, splash: 6, clears: 0, fall: 0.9, vsBuilding: 0.1}
+	}
 }
 
 export const HQ = {
@@ -50,8 +58,8 @@ export const STRUCTURES = {
 		name: 'Turret', cost: 200, time: 30, hp: 400, vision: 28, radius: 3,
 		weapon: {range: 24, damage: 25, reload: 1, aim: 3}
 	},
-	radio: {name: 'Radio station', cost: 300, time: 30, hp: 250, vision: 50, radius: 3},
-	depot: {name: 'Vehicle depot', cost: 300, time: 30, hp: 350, vision: 12, radius: 3}
+	radio: {name: 'Radio station', cost: 100, time: 30, hp: 250, vision: 75, radius: 3},
+	depot: {name: 'Vehicle depot', cost: 200, time: 30, hp: 350, vision: 12, radius: 3}
 }
 // A construction site is weaker and nearly blind until it is finished
 export const UNFINISHED = {hp: 0.5, vision: 6}
@@ -73,7 +81,7 @@ export const MACHINES = {
 	storage: {name: 'Storage facility', cost: 100, time: 10, w: 2, h: 2, storage: 500},
 	light: {name: 'Light vehicle factory', cost: 150, time: 15, w: 3, h: 2, power: 3, makes: ['jeep', 'truck']},
 	heavy: {name: 'Heavy vehicle factory', cost: 300, time: 25, w: 3, h: 3, power: 6, makes: ['tank', 'artillery']},
-	aircraft: {name: 'Aircraft factory', cost: 250, time: 20, w: 4, h: 2, power: 4, makes: ['recon']}
+	aircraft: {name: 'Aircraft factory', cost: 250, time: 20, w: 4, h: 2, power: 4, makes: ['recon', 'bomber']}
 }
 
 // The computer opponent. No level gets extra materials or sees through the fog, they only play better.
@@ -92,12 +100,14 @@ export const AI = {
 		army: 8, // most armed vehicles at once
 		guard: 30, guardLimit: 300, // army it wants before expanding further, per minute played. The limit applies after the first attack
 		firstAttack: 540, wave: 300, waveGrowth: 100, waveLimit: 600,
-		giveUp: 0 // retreats when less than this share of an attack is left
+		giveUp: 0, // retreats when less than this share of an attack is left
+		repairs: false, // whether damaged vehicles rest near a workshop
+		bombers: 0, bombWorth: 0 // planes kept ready, and what a group has to be worth to be bombed
 	},
 	medium: {
 		name: 'Medium', about: 'Takes positions and attacks regularly with tanks',
 		think: 2,
-		machines: [[0, 'extractor'], [60, 'extractor'], [120, 'heavy'], [300, 'extractor'], [420, 'heavy']],
+		machines: [[0, 'extractor'], [60, 'extractor'], [120, 'heavy'], [300, 'extractor'], [420, 'heavy'], [600, 'aircraft']],
 		sites: [[60, 'turret'], [200, 'turret'], [360, 'turret']],
 		lookouts: 9,
 		scouts: 2,
@@ -106,12 +116,14 @@ export const AI = {
 		army: 20,
 		guard: 60, guardLimit: 400,
 		firstAttack: 270, wave: 550, waveGrowth: 250, waveLimit: 1800,
-		giveUp: 0.25
+		giveUp: 0.25,
+		repairs: true,
+		bombers: 1, bombWorth: 380
 	},
 	hard: {
 		name: 'Hard', about: 'Builds tanks early and strikes with a large army, then takes territory',
 		think: 0.7,
-		machines: [[0, 'extractor'], [0, 'extractor'], [60, 'heavy'], [180, 'extractor'], [260, 'heavy'], [420, 'heavy'], [540, 'extractor']],
+		machines: [[0, 'extractor'], [0, 'extractor'], [60, 'heavy'], [180, 'extractor'], [260, 'heavy'], [420, 'heavy'], [480, 'aircraft'], [540, 'extractor']],
 		sites: [[150, 'turret'], [230, 'turret'], [310, 'depot'], [400, 'turret'], [500, 'turret']],
 		lookouts: 13,
 		scouts: 2,
@@ -120,6 +132,8 @@ export const AI = {
 		army: 34,
 		guard: 150, guardLimit: 500,
 		firstAttack: 200, wave: 1200, waveGrowth: 300, waveLimit: 3000,
-		giveUp: 0.35
+		giveUp: 0.35,
+		repairs: true,
+		bombers: 2, bombWorth: 300
 	}
 }

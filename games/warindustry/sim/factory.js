@@ -1,6 +1,6 @@
 // One player's factory: machines, power, materials and production. The enemy can't touch any of it
 import {FACTORY, MACHINES, RULES, VEHICLES} from '../data.js'
-import {makeId} from './combat.js'
+import {count, makeId} from './combat.js'
 import {tell} from './events.js'
 
 const created = (type, x, y, turned = false) => ({id: makeId(), type, x, y, turned, built: 0, on: true, powered: false, queue: [], work: 0, paid: false, waiting: 0})
@@ -12,7 +12,9 @@ export function createFactory() {
 		usage: 0,
 		ready: [], // finished vehicles waiting to be deployed
 		free: [...FACTORY.start], // machines still to be placed for free
-		machines: []
+		machines: [],
+		// For the summary after the match
+		stats: {earned: 0, built: {}, lost: {}, destroyed: 0, damage: 0, positions: 0, razed: 0}
 	}
 }
 
@@ -117,10 +119,15 @@ function reservedBefore(me, machine) {
 
 // A refund may go over the limit, but nothing is earned until it is spent
 function earn(me, amount) {
-	const limit = capacity(me)
-	if (me.materials < limit) {
-		me.materials = Math.min(limit, me.materials + amount)
-	}
+	const earned = Math.min(amount, Math.max(0, capacity(me) - me.materials))
+	me.materials += earned
+	me.stats.earned += earned
+}
+
+// Used by the screen: whether a machine is doing something right now
+export function isWorking(me, m) {
+	const def = MACHINES[m.type]
+	return m.built >= 1 && (def.supply ? me.usage > 0 : !!def.power && m.powered && !m.waiting)
 }
 
 export function stepFactory(state, player, dt) {
@@ -163,6 +170,7 @@ export function stepFactory(state, player, dt) {
 		m.work += dt / vehicle.time
 		if (m.work >= 1) {
 			me.ready.push({id: m.queue.shift().id, type})
+			count(me.stats.built, type)
 			m.paid = false
 			m.work = 0
 			tell(state, player, {type: 'text', tone: 'good', text: `${vehicle.name} is ready to deploy`})

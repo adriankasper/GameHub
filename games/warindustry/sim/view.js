@@ -26,11 +26,11 @@ const short = n => Math.round(n * 100) / 100
 function unitView(unit, mine) {
 	const {id, type, owner} = unit
 	const seen = {id, type, owner, x: short(unit.x), z: short(unit.z), rot: short(unit.rot), aim: short(unit.aim), hp: Math.ceil(unit.hp)}
-	return mine ? {...seen, silent: unit.silent, cargo: unit.cargo, order: unit.order && {type: unit.order.type, x: short(unit.order.x), z: short(unit.order.z)}} : seen
+	return mine ? {...seen, silent: unit.silent, cargo: unit.cargo, repairing: unit.repairing, order: unit.order && {type: unit.order.type, x: short(unit.order.x), z: short(unit.order.z)}} : seen
 }
 
 function siteView(state, site, player, reveal) {
-	const base = {id: site.id, x: site.x, z: site.z, plan: state.players[player]?.plans[site.id] ?? 'turret'}
+	const base = {id: site.id, x: site.x, z: site.z, plan: state.players[player]?.plans[site.id] ?? null}
 	if (!reveal && !site.seen[player]) {
 		// It may have changed hands since it was last seen
 		return {...base, side: 'unknown'}
@@ -38,7 +38,7 @@ function siteView(state, site, player, reveal) {
 	const side = site.owner === null ? 'neutral' : site.owner === player ? 'mine' : 'enemy'
 	return {
 		...base, side, owner: site.owner, kind: site.kind, status: site.status, hp: Math.ceil(site.hp), aim: short(site.aim),
-		...(side === 'mine' ? {delivered: site.delivered, progress: short(site.progress)} : {})
+		...(reveal || side === 'mine' ? {delivered: site.delivered, progress: short(site.progress)} : {})
 	}
 }
 
@@ -48,7 +48,8 @@ function shellView(shell) {
 		id: shell.id,
 		x: short(shell.x + (shell.tx - shell.x) * k),
 		z: short(shell.z + (shell.tz - shell.z) * k),
-		y: short(2 + Math.sin(k * Math.PI) * shell.time * 6)
+		// Bombs fall from the plane, shells fly in an arc
+		y: short(shell.type === 'bomber' ? 16 * (1 - k * k) : 2 + Math.sin(k * Math.PI) * shell.time * 6)
 	}
 }
 
@@ -79,7 +80,7 @@ function factoryView(state, player) {
 }
 
 const flightView = (f, full) => ({
-	id: f.id, owner: f.owner, x: short(f.x), z: short(f.z), rot: short(f.rot),
+	id: f.id, type: f.type, owner: f.owner, x: short(f.x), z: short(f.z), rot: short(f.rot),
 	...(full ? {tx: f.tx, tz: f.tz, over: f.phase === 'over'} : {})
 })
 const wreckView = ({id, type, x, z, rot}) => ({id, type, x: short(x), z: short(z), rot: short(rot)})
@@ -88,12 +89,12 @@ const wreckView = ({id, type, x, z, rot}) => ({id, type, x: short(x), z: short(z
 // Sites are described from the first player's side, so mine and enemy tell the two apart
 function spectatorView(state, shared, n) {
 	const [a, b] = state.players
-	const known = state.terrain.map((type, i) => a.known[i] || b.known[i] ? type + 1 : 0)
+	const known = state.terrain.map((type, i) => state.winner !== null || a.known[i] || b.known[i] ? type + 1 : 0)
 	return {
 		...shared,
 		hqs: state.hqs.map(h => ({id: h.id, owner: h.owner, x: h.x, z: h.z, seen: true, hp: Math.max(0, Math.ceil(h.hp))})),
 		units: state.units.map(u => unitView(u, true)),
-		sites: state.sites.filter(s => s.found[0] || s.found[1]).map(s => ({...siteView(state, s, 0, true), delivered: s.delivered, progress: short(s.progress)})),
+		sites: state.sites.filter(s => s.found[0] || s.found[1]).map(s => siteView(state, s, 0, true)),
 		shells: state.shells.map(s => ({...shellView(s), mine: s.owner === 0})),
 		flights: state.flights.map(f => flightView(f, true)),
 		wrecks: state.wrecks.map(wreckView),
@@ -109,7 +110,9 @@ export function view(state, playerId) {
 	const over = state.winner !== null
 	const shared = {
 		side: player, ids: state.ids, round: state.round, time: short(state.time), winner: state.winner, reason: state.reason, votes: state.votes,
-		choosing: state.choosing, ai: state.ai?.level ?? null
+		choosing: state.choosing, ai: state.ai?.level ?? null,
+		// Once it's over there is nothing left to hide
+		stats: over ? state.players.map(p => p.stats) : null
 	}
 	if (player < 0) {
 		return spectatorView(state, shared, n)
@@ -119,13 +122,14 @@ export function view(state, playerId) {
 	return {
 		...shared,
 		hqs: state.hqs.map(h => ({id: h.id, owner: h.owner, x: h.x, z: h.z, seen: over || h.seen[player], hp: over || h.seen[player] ? Math.max(0, Math.ceil(h.hp)) : null})),
-		units: state.units.filter(u => over || u.seen[player]).map(u => unitView(u, u.owner === player)),
+		units: state.units.filter(u => over || u.seen[player]).map(u => unitView(u, over || u.owner === player)),
 		sites: state.sites.filter(s => over || s.found[player]).map(s => siteView(state, s, player, over)),
 		shells: state.shells.map(s => ({...shellView(s), mine: s.owner === player})).filter(s => s.mine || visible(s.x, s.z)),
 		flights: state.flights.filter(f => f.owner === player || visible(f.x, f.z)).map(f => flightView(f, f.owner === player)),
 		wrecks: state.wrecks.filter(w => visible(w.x, w.z)).map(wreckView),
-		terrain: terrainRows(state.players[player].known, n),
+		terrain: terrainRows(over ? state.terrain.map(type => type + 1) : state.players[player].known, n),
 		events: state.players[player].events,
-		me: factoryView(state, player)
+		me: factoryView(state, player),
+		...(over ? {factories: [factoryView(state, 0), factoryView(state, 1)]} : {})
 	}
 }

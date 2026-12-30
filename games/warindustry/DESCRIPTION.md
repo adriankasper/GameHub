@@ -37,7 +37,8 @@ All military units are vehicles or aircraft.
 | Jeep with roof-mounted LMG | Fast movement, low damage | Reconnaissance, harassment and attacking weak targets |
 | Tank | Slow movement, heavy damage | Main frontline combat vehicle |
 | Artillery | Very slow, extremely long attack range, limited vision | Long-range bombardment and destroying fortified positions |
-| Recon plane | Flies over a designated area | Temporarily reveals fog of war |
+| Recon plane | Flies over a designated area | Reveals a large area for a while, including vehicles in forests |
+| Bomber | Drops bombs all over a designated area, once | Counter to tanks standing close together. Nearly useless against buildings |
 
 ### Defensive and support units
 
@@ -59,7 +60,7 @@ The battlefield contains different terrain types that affect vehicle movement, v
 - Forests can only be removed through artillery bombardment.
 - Artillery bombardment removes the trees, converting the forest into open field.
 - Forest terrain itself remains visible even when units inside it are concealed.
-- Radar cannot reveal vehicles hidden inside forests.
+- Radar cannot reveal vehicles hidden inside forests. Recon planes can.
 
 ### Open field
 - No concealment.
@@ -130,6 +131,16 @@ Players control individual units or groups through commands rather than direct s
 - Destroyed vehicles leave wreckage temporarily.
 - Wreckage eventually despawns.
 
+### Bombers
+- The player picks an area, even inside the fog of war. The plane crosses it once and spreads its bombs over it.
+- Several hits are needed to destroy a tank, so a tight group suffers far more than a single tank.
+- The flight takes time: moving tanks are only hit by aiming ahead of them, and spreading out is the best defence.
+- Bombs do very little damage to the HQ and to forward positions, and don't clear forests. That stays the artillery's job.
+
+### Repairs
+- Vehicles near their own HQ or an own vehicle depot slowly regain health, unless they were hit moments ago.
+- A supply truck sent to a damaged forward position of its owner repairs it completely and is used up.
+
 ---
 
 ## 5. Fog of War and Vision
@@ -149,7 +160,10 @@ Each player has independent visibility.
 - Forests conceal vehicles even when the forest itself is visible.
 - Enemy vehicles inside forests are only detected at extremely close range.
 - Radar cannot reveal vehicles hidden inside forests.
-- Only very close-range detection can reveal forest-hidden vehicles.
+- Only very close-range detection and recon planes can reveal forest-hidden vehicles.
+
+### After the match
+- The fog is lifted for everyone, so all can see how things stood at the end. Players may look into both factories.
 
 ### Artillery exception
 - Artillery can bombard locations inside the fog of war.
@@ -185,7 +199,7 @@ Different factories produce different types of vehicles.
 - Produces artillery.
 
 **Aircraft factory**
-- Produces recon planes.
+- Produces recon planes and bombers.
 
 ### Production rules
 - Vehicles are produced inside the factory.
@@ -220,6 +234,7 @@ Forward positions are predefined locations on the battlefield.
 - They start neutral and undiscovered.
 - A player must discover a position before sending a supply truck to it.
 - Players can construct infrastructure at these locations by delivering resources.
+- Supplies can only be sent once the player has chosen what to build there. After a position is lost, that has to be chosen again.
 - Every finished structure also earns its owner materials over time, without needing power.
 - Forward positions can be destroyed by enemy attacks.
 - When a forward position is destroyed, it becomes neutral again and stops earning materials.
@@ -245,6 +260,7 @@ Forward positions are predefined locations on the battlefield.
 
 **Vehicle depot**
 - Allows vehicles to be deployed closer to the frontline.
+- Repairs own vehicles standing nearby.
 - Has a small vision radius.
 
 ---
@@ -287,6 +303,7 @@ Each player has an HQ located in their base area.
 - Troops can never attack the factory.
 - The factory is protected and cannot be destroyed.
 - Players must defend their HQ while trying to destroy the opponent's HQ.
+- After the match a summary compares both sides' statistics. It can be put aside to look around the battlefield with a free camera.
 
 ---
 
@@ -441,7 +458,7 @@ Players can construct different machines on their factory grid.
 - Has its own production queue.
 
 ### Aircraft factory
-- Produces recon planes.
+- Produces recon planes and bombers.
 - Consumes power.
 - Has its own production queue.
 

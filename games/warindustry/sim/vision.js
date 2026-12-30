@@ -21,7 +21,9 @@ export function viewers(state, player) {
 	}
 	for (const flight of state.flights) {
 		if (flight.owner === player && flight.phase === 'over') {
-			list.push({x: flight.tx, z: flight.tz, r: VEHICLES.recon.flight.vision, touch: -1})
+			// From above, forests hide nothing
+			const {vision} = VEHICLES.recon.flight
+			list.push({x: flight.tx, z: flight.tz, r: vision, touch: vision})
 		}
 	}
 	return list

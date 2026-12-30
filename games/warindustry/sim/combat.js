@@ -4,6 +4,7 @@ import {FIELD, FOREST, angleTo, cellAt, clamp, eachCellNear} from './grid.js'
 import {seesGround, viewers} from './vision.js'
 import {SPECTATORS, tell, warn} from './events.js'
 
+export const count = (tally, key) => tally[key] = (tally[key] ?? 0) + 1
 export const makeId = () => Math.random().toString(36).slice(2, 9)
 export const gap = (a, b) => Math.hypot(a.x - b.x, a.z - b.z)
 
@@ -51,12 +52,16 @@ function destroy(state, target, by) {
 			tell(state, player, {type: 'boom', x: target.x, z: target.z, size: target.type ? 3 : 7})
 		}
 	}
+	const {stats} = state.players[by]
 	if (target.type) {
+		stats.destroyed++
+		count(state.players[target.owner].stats.lost, target.type)
 		state.units.splice(state.units.indexOf(target), 1)
 		state.wrecks.push({id: makeId(), type: target.type, x: target.x, z: target.z, rot: target.rot, left: RULES.wreckTime})
 		tell(state, target.owner, {type: 'text', tone: 'bad', text: `${VEHICLES[target.type].name} lost`, x: target.x, z: target.z})
 	} else if (target.kind) {
 		const {name} = STRUCTURES[target.kind]
+		stats.razed++
 		tell(state, target.owner, {type: 'text', tone: 'bad', text: `${name} destroyed`, x: target.x, z: target.z})
 		// Artillery firing into the fog learns nothing about what it hit
 		if (target.seen[by]) {
@@ -77,6 +82,7 @@ export function damage(state, target, amount, shooterId, by) {
 	if (state.winner !== null || target.hp <= 0) {
 		return
 	}
+	state.players[by].stats.damage += Math.min(amount, target.hp)
 	target.hp -= amount
 	target.hitBy = shooterId
 	target.hitAt = state.time
@@ -98,7 +104,7 @@ function fire(state, shooter, weapon, point, target) {
 		const tx = point.x + Math.cos(angle) * miss
 		const tz = point.z + Math.sin(angle) * miss
 		const time = Math.hypot(tx - shooter.x, tz - shooter.z) / weapon.shell.speed
-		state.shells.push({id: makeId(), owner: shooter.owner, by: shooter.id, x: shooter.x, z: shooter.z, tx, tz, t: 0, time})
+		state.shells.push({id: makeId(), type: 'artillery', owner: shooter.owner, by: shooter.id, x: shooter.x, z: shooter.z, tx, tz, t: 0, time})
 	} else {
 		const factor = !target.type ? weapon.vsBuilding : definition(target).armored ? weapon.vsArmor : 1
 		damage(state, target, weapon.damage * (factor ?? 1), shooter.id, shooter.owner)
@@ -127,14 +133,19 @@ export function engage(state, shooter, weapon, point, target, dt) {
 	}
 }
 
+// Artillery shells and bombs explode the same way
+const BLASTS = {
+	artillery: {damage: VEHICLES.artillery.weapon.damage, ...VEHICLES.artillery.weapon.shell},
+	bomber: VEHICLES.bomber.bomb
+}
+
 export function stepShells(state, dt) {
-	const {weapon} = VEHICLES.artillery
-	const {splash, clears} = weapon.shell
 	for (const shell of state.shells) {
 		shell.t += dt
 		if (shell.t < shell.time) {
 			continue
 		}
+		const {damage: power, splash, clears, vsBuilding = 1} = BLASTS[shell.type]
 		const at = {x: shell.tx, z: shell.tz}
 		for (const player of [0, 1, SPECTATORS]) {
 			const sees = player === SPECTATORS || seesGround(viewers(state, player), at.x, at.z)
@@ -151,7 +162,7 @@ export function stepShells(state, dt) {
 		for (const enemy of enemiesOf(state, shell.owner)) {
 			const d = Math.max(0, reach(at, enemy))
 			if (d < splash) {
-				damage(state, enemy, weapon.damage * (1 - 0.7 * d / splash), shell.by, shell.owner)
+				damage(state, enemy, power * (enemy.type ? 1 : vsBuilding) * (1 - 0.7 * d / splash), shell.by, shell.owner)
 			}
 		}
 	}

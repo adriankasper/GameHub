@@ -1,6 +1,6 @@
 // Forward positions: deliveries, construction and turrets
-import {HQ, STRUCTURES, UNFINISHED} from '../data.js'
-import {engage, pickTarget} from './combat.js'
+import {HQ, RULES, STRUCTURES, UNFINISHED, VEHICLES} from '../data.js'
+import {engage, pickTarget, reach} from './combat.js'
 import {tell} from './events.js'
 
 export function createSite(spot, index) {
@@ -10,15 +10,32 @@ export function createSite(spot, index) {
 	}
 }
 
-export const plannedKind = (state, player, site) => site.owner === player ? site.kind : state.players[player].plans[site.id] ?? 'turret'
+// What a player's supplies would be used for, or undefined while that isn't decided
+export const plannedKind = (state, player, site) => site.owner === player ? site.kind : state.players[player].plans[site.id]
 
-// A truck reached its position. The first load claims it
+// Unfinished positions can only be repaired up to what they have so far
+const fullHealth = site => STRUCTURES[site.kind].hp * (site.status === 'active' ? 1 : UNFINISHED.hp)
+
+// A truck reached its position. The first load claims it, later ones finish or repair it
 export function deliver(state, truck) {
 	const site = state.sites.find(s => s.id === truck.order.site)
 	const {owner} = truck
 	truck.order = null
+	if (site.owner === owner && site.status !== 'delivering' && site.hp < fullHealth(site)) {
+		site.hp = fullHealth(site)
+		truck.used = true
+		tell(state, owner, {type: 'text', tone: 'good', text: `${STRUCTURES[site.kind].name} repaired`, x: site.x, z: site.z})
+		return
+	}
 	if (site.owner === null) {
 		const kind = plannedKind(state, owner, site)
+		if (!kind) {
+			// It was destroyed while the truck was on its way
+			tell(state, owner, {type: 'text', tone: 'bad', text: 'Choose what to build there first', x: site.x, z: site.z})
+			return
+		}
+		// The next time something is built here has to be decided again
+		delete state.players[owner].plans[site.id]
 		Object.assign(site, {owner, kind, status: 'delivering', hp: STRUCTURES[kind].hp * UNFINISHED.hp, aim: truck.rot})
 	} else if (site.owner !== owner || site.status !== 'delivering') {
 		const text = site.owner === owner ? 'That position needs no more supplies' : 'The enemy holds that position'
@@ -57,11 +74,25 @@ export function stepBuildings(state, dt) {
 			site.progress += dt / def.time
 			if (site.progress >= 1) {
 				site.status = 'active'
+				state.players[site.owner].stats.positions++
 				site.hp += def.hp * (1 - UNFINISHED.hp)
 				tell(state, site.owner, {type: 'text', tone: 'good', text: `${def.name} is operational`, x: site.x, z: site.z})
 			}
 		} else if (site.status === 'active' && def.weapon) {
 			guard(state, site, def.weapon, dt)
+		}
+	}
+}
+
+// Vehicles waiting near the HQ or a depot are repaired
+export function stepRepairs(state, dt) {
+	const {range, share, delay} = RULES.repair
+	const workshops = [...state.hqs, ...state.sites.filter(s => s.kind === 'depot' && s.status === 'active')]
+	for (const unit of state.units) {
+		const {hp} = VEHICLES[unit.type]
+		unit.repairing = unit.hp < hp && state.time - unit.hitAt > delay && workshops.some(w => w.owner === unit.owner && reach(unit, w) <= range)
+		if (unit.repairing) {
+			unit.hp = Math.min(hp, unit.hp + hp * share * dt)
 		}
 	}
 }

@@ -6,7 +6,8 @@ import {nearestFree} from './path.js'
 import {updateVision} from './vision.js'
 import {findEnemy, makeId, stepShells} from './combat.js'
 import {createUnit, formation, giveOrder, stepUnits} from './units.js'
-import {createSite, stepBuildings} from './sites.js'
+import {createSite, plannedKind, stepBuildings, stepRepairs} from './sites.js'
+import {tell} from './events.js'
 import {createAI, think} from './ai.js'
 import {cancel, createFactory, demolish, enqueue, place, stepFactory, toggle} from './factory.js'
 
@@ -57,9 +58,34 @@ function spawn(state, owner, type, at, ahead, aside) {
 	return unit
 }
 
+// A bomber crosses the target area in a straight line and spreads its bombs over it
+function bombRun(state, f, dt) {
+	const {flight, bomb} = VEHICLES.bomber
+	const {speed, radius, bombs} = flight
+	const [ahead, aside] = [Math.sin(f.rot), Math.cos(f.rot)]
+	f.t += speed * dt
+	f.x += ahead * speed * dt
+	f.z += aside * speed * dt
+	while (f.dropped < bombs && f.t >= (f.dropped + 0.5) * 2 * radius / bombs) {
+		const along = (f.dropped + 0.5) * 2 * radius / bombs - radius
+		const across = (Math.random() * 2 - 1) * Math.sqrt(radius ** 2 - along ** 2)
+		const spot = inside(f.tx + ahead * along + aside * across, f.tz + aside * along - ahead * across)
+		state.shells.push({id: makeId(), type: 'bomber', owner: f.owner, by: f.id, x: f.x, z: f.z, tx: spot.x, tz: spot.z, t: 0, time: bomb.fall})
+		f.dropped++
+	}
+	if (f.t >= 2 * radius) {
+		f.phase = 'back'
+	}
+}
+
 function stepFlights(state, dt) {
-	const {speed, time} = VEHICLES.recon.flight
+	const {time} = VEHICLES.recon.flight
 	for (const f of state.flights) {
+		const {speed, radius} = VEHICLES[f.type].flight
+		if (f.phase === 'bomb') {
+			bombRun(state, f, dt)
+			continue
+		}
 		if (f.phase === 'over') {
 			f.t += dt
 			// Circles above the area while it is revealed
@@ -75,8 +101,8 @@ function stepFlights(state, dt) {
 		const goal = f.phase === 'out' ? {x: f.tx, z: f.tz} : home
 		const d = Math.hypot(goal.x - f.x, goal.z - f.z)
 		f.rot = Math.atan2(goal.x - f.x, goal.z - f.z)
-		if (d < 10) {
-			f.phase = f.phase === 'out' ? 'over' : 'done'
+		if (d < (f.phase === 'out' && radius || 10)) {
+			f.phase = f.phase === 'back' ? 'done' : f.type === 'bomber' ? 'bomb' : 'over'
 			continue
 		}
 		f.x += Math.sin(f.rot) * speed * dt
@@ -108,6 +134,7 @@ function step(state, dt) {
 	stepFactory(state, 1, dt)
 	stepUnits(state, dt)
 	stepBuildings(state, dt)
+	stepRepairs(state, dt)
 	stepShells(state, dt)
 	stepFlights(state, dt)
 	for (const wreck of state.wrecks) {
@@ -132,7 +159,7 @@ const ACTIONS = {
 				units.filter(u => VEHICLES[u.type].weapon).forEach(u => giveOrder(u, {type: 'focus', target, x: enemy.x, z: enemy.z}))
 			}
 		} else if (order === 'supply') {
-			const place = state.sites.find(s => s.id === site && s.found[player])
+			const place = supplyGoal(state, player, site)
 			if (place) {
 				units.filter(u => u.cargo).forEach(u => giveOrder(u, {type: 'supply', site, x: place.x, z: place.z}))
 			}
@@ -174,13 +201,13 @@ const ACTIONS = {
 		if (flight) {
 			if (isPoint(x, z)) {
 				const hq = state.hqs[player]
-				state.flights.push({id: makeId(), owner: player, x: hq.x, z: hq.z, rot: 0, phase: 'out', t: 0, tx: inside(x, z).x, tz: inside(x, z).z})
+				state.flights.push({id: makeId(), type, owner: player, x: hq.x, z: hq.z, rot: 0, phase: 'out', t: 0, dropped: 0, tx: inside(x, z).x, tz: inside(x, z).z})
 				me.ready.splice(index, 1)
 			}
 			return
 		}
 		const depot = state.sites.find(s => s.id === point && s.owner === player && s.kind === 'depot' && s.status === 'active')
-		if (state.units.filter(u => u.owner === player).length >= RULES.unitCap || me.materials < (cargo ?? 0)) {
+		if (state.units.filter(u => u.owner === player).length >= RULES.unitCap || me.materials < (cargo ?? 0) || cargo && site && !supplyGoal(state, player, site)) {
 			return
 		}
 		me.ready.splice(index, 1)
@@ -192,6 +219,16 @@ const ACTIONS = {
 			ACTIONS.order(state, player, {ids: [unit.id], order: 'supply', site})
 		}
 	}
+}
+
+// Supplies can only be sent once it's decided what they are for
+function supplyGoal(state, player, id) {
+	const site = state.sites.find(s => s.id === id && s.found[player])
+	if (site && !plannedKind(state, player, site)) {
+		tell(state, player, {type: 'text', tone: 'bad', text: 'Choose what to build there first', x: site.x, z: site.z})
+		return null
+	}
+	return site
 }
 
 const own = (state, player, ids) => Array.isArray(ids) ? state.units.filter(u => u.owner === player && ids.includes(u.id)) : []

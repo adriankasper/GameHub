@@ -31,11 +31,11 @@ export default {
 	view(state, playerId) {}, // optional: what this player may know. Render and mount get this instead of the state
 	// then ONE of:
 	render(el, state, {players, selfId, send}) {}, // simple games, redrawn on each update
-	mount(el, ctx) {} // returns {update(state, players), destroy(), debug}
+	mount(el, ctx) {} // returns {update(state, players, spectators), destroy(), debug}
 }
 ```
 
-`ctx` for `mount`: `state, players, selfId, send(action), broadcast(data), onBroadcast(fn(data, peerId)), endGame (null unless host), leave()`.
+`ctx` for `mount`: `state, players, spectators, selfId, send(action), broadcast(data), onBroadcast(fn(data, peerId)), endGame (null unless host), leave()`.
 
 ## Rules of the architecture
 - The host owns the state. Clients only send actions; the host publishes the whole state back.

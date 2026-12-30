@@ -118,33 +118,41 @@ export function createScene(root, side) {
 	const concrete = new THREE.MeshLambertMaterial({color: 0x8d9088})
 	const long = FACTORY.cols * FACTORY.cell + 2
 	const deep = FACTORY.rows * FACTORY.cell + 2
+	const compounds = []
 	for (const f of [-1, 1]) {
 		const owner = f < 0 ? 0 : 1
-		const open = side < 0 || side === owner
-		flat(deep, long, open ? concrete : wall, f * FACTORY_X, 0, 0)
+		const floor = flat(deep, long, wall, f * FACTORY_X, 0, 0)
 		for (const [w, d, x, z] of [[deep + 1, 0.8, 0, long / 2], [deep + 1, 0.8, 0, -long / 2], [0.8, long, deep / 2, 0], [0.8, long, -deep / 2, 0]]) {
 			const m = new THREE.Mesh(new THREE.BoxGeometry(w, 2.4, d), wall)
 			m.position.set(f * FACTORY_X + x, 1.2, z)
 			m.castShadow = true
 			scene.add(m)
 		}
-		if (open) {
-			const grid = []
-			for (let x = 0; x <= FACTORY.cols; x++) {
-				const a = factoryToWorld(owner, x, 0)
-				const b = factoryToWorld(owner, x, FACTORY.rows)
-				grid.push(a.x, 0.05, a.z, b.x, 0.05, b.z)
-			}
-			for (let y = 0; y <= FACTORY.rows; y++) {
-				const a = factoryToWorld(owner, 0, y)
-				const b = factoryToWorld(owner, FACTORY.cols, y)
-				grid.push(a.x, 0.05, a.z, b.x, 0.05, b.z)
-			}
-			const lines = new THREE.BufferGeometry()
-			lines.setAttribute('position', new THREE.Float32BufferAttribute(grid, 3))
-			scene.add(new THREE.LineSegments(lines, new THREE.LineBasicMaterial({color: 0x6f736b})))
+		const points = []
+		for (let x = 0; x <= FACTORY.cols; x++) {
+			const a = factoryToWorld(owner, x, 0)
+			const b = factoryToWorld(owner, x, FACTORY.rows)
+			points.push(a.x, 0.05, a.z, b.x, 0.05, b.z)
+		}
+		for (let y = 0; y <= FACTORY.rows; y++) {
+			const a = factoryToWorld(owner, 0, y)
+			const b = factoryToWorld(owner, FACTORY.cols, y)
+			points.push(a.x, 0.05, a.z, b.x, 0.05, b.z)
+		}
+		const lines = new THREE.BufferGeometry()
+		lines.setAttribute('position', new THREE.Float32BufferAttribute(points, 3))
+		const grid = new THREE.LineSegments(lines, new THREE.LineBasicMaterial({color: 0x6f736b}))
+		scene.add(grid)
+		compounds.push({owner, floor, grid})
+	}
+	// The enemy's compound opens when the match is over
+	function openCompounds(all) {
+		for (const {owner, floor, grid} of compounds) {
+			grid.visible = all || side === owner
+			floor.material = grid.visible ? concrete : wall
 		}
 	}
+	openCompounds(side < 0)
 
 	const PER_CELL = 2
 	const MOST_TREES = 24000
@@ -214,7 +222,7 @@ export function createScene(root, side) {
 	}
 
 	return {
-		scene, camera, renderer, fogCanvas, look, resize,
+		scene, camera, renderer, fogCanvas, look, resize, openCompounds,
 		// Screen position to battlefield position
 		pick: pickGround,
 		// Battlefield position to screen position

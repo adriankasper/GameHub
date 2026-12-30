@@ -8,14 +8,17 @@ import {createInput} from './input.js'
 import {createMinimap} from './minimap.js'
 import {createSound} from './sound.js'
 import {createUI} from './ui.js'
+import {iconStyles} from './icons.js'
 
-export function mount(el, {state, players, send, leave, endGame}) {
+export function mount(el, {state, players, spectators, selfId, send, leave, endGame}) {
 	const root = document.createElement('div')
 	root.className = 'wi-root'
 	const css = document.createElement('link')
 	css.rel = 'stylesheet'
 	css.href = new URL('../ui.css', import.meta.url)
-	root.append(css)
+	const icons = document.createElement('style')
+	icons.textContent = iconStyles()
+	root.append(css, icons)
 	document.body.append(root)
 
 	const {side} = state
@@ -32,17 +35,25 @@ export function mount(el, {state, players, send, leave, endGame}) {
 	const game = {
 		view: state,
 		spectator,
+		// Once the match is over the players see and may inspect everything too
+		get watching() {
+			return spectator || game.view.winner !== null
+		},
 		names,
 		selection: new Set(),
-		// What the next click does, or null: {type: 'order' | 'place' | 'recon', ...}
+		// What the next click does, or null: {type: 'order' | 'place' | 'flight', ...}
 		tool: null,
+		// Trucks that leave once it's decided what to build: {site, ids}
+		waiting: null,
 		// Where finished vehicles are deployed
 		point: 'base',
 		act: action => spectator || send({round: game.view.round, ...action}),
 		// Every factory this screen may look into
-		factories: () => spectator ? game.view.factories.map((me, side) => ({side, me})) : [{side, me: game.view.me}]
+		factories: () => game.view.factories ? game.view.factories.map((me, side) => ({side, me})) : [{side, me: game.view.me}]
 	}
 	const ui = createUI(root, game, {leave, endGame})
+	const showWatchers = list => ui.watchers(list.map(p => p.id === selfId ? `${p.name} (you)` : p.name))
+	showWatchers(spectators)
 
 	const world = createScene(root, side)
 	const actors = createActors(world, side)
@@ -64,6 +75,7 @@ export function mount(el, {state, players, send, leave, endGame}) {
 	let frame = 0
 
 	Object.assign(game, {
+		toast: ui.toast,
 		select(ids, add) {
 			if (!add) {
 				game.selection.clear()
@@ -97,16 +109,16 @@ export function mount(el, {state, players, send, leave, endGame}) {
 		},
 		inFactory: () => -facing(side) * world.look.x > MAP.cols * MAP.cell / 2 - 4,
 		goHome() {
-			const at = spectator ? turn = 1 - turn : side
+			const at = game.watching ? turn = 1 - turn : side
 			world.goTo(game.view.hqs[at].x + facing(at) * 14, 0, 80)
 		},
 		// A little lower, so the build panel doesn't cover the grid
 		goFactory() {
-			const at = spectator ? turn = 1 - turn : side
+			const at = game.watching ? turn = 1 - turn : side
 			world.goTo(-facing(at) * FACTORY_VIEW.x, facing(side) * 9, 72)
 		},
 		toggleFly() {
-			if (spectator) {
+			if (game.watching) {
 				world.toggleFly()
 				ui.update()
 			}
@@ -136,11 +148,16 @@ export function mount(el, {state, players, send, leave, endGame}) {
 			game.selection.clear()
 			game.point = 'base'
 			game.tool = null
+			game.waiting = null
+			if (world.flying && !spectator) {
+				world.toggleFly()
+			}
 			seenEvents = 0
 			alert = null
 			dirty = {...everything}
 		}
 		game.view = next
+		world.openCompounds(game.watching)
 		nameOpponent(next)
 		ui.names(names[home], names[1 - home])
 		if (rematch) {
@@ -164,7 +181,7 @@ export function mount(el, {state, players, send, leave, endGame}) {
 		if (game.point !== 'base' && !next.sites.some(s => s.id === game.point && s.side === 'mine' && s.status === 'active')) {
 			game.point = 'base'
 		}
-		if (game.tool?.type === 'recon' && !next.me?.ready.some(r => r.type === 'recon') || game.tool?.type === 'order' && !game.selection.size) {
+		if (game.tool && game.watching || game.tool?.type === 'flight' && !next.me?.ready.some(r => r.type === game.tool.vehicle) || game.tool?.type === 'order' && !game.selection.size) {
 			game.tool = null
 		}
 		for (const event of next.events) {
@@ -219,7 +236,10 @@ export function mount(el, {state, players, send, leave, endGame}) {
 	frame = requestAnimationFrame(loop)
 
 	return {
-		update: receive,
+		update(next, seated, watchers) {
+			receive(next)
+			showWatchers(watchers)
+		},
 		destroy() {
 			cancelAnimationFrame(frame)
 			removeEventListener('resize', world.resize)

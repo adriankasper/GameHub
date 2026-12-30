@@ -1,5 +1,6 @@
 // All sounds. They only know the player's own view, so nothing hidden by the fog can be heard
 import {MACHINES} from '../data.js'
+import {isWorking} from '../sim/factory.js'
 import {FACTORY_VIEW, facing} from './scene.js'
 
 // near: full volume up to this many metres from the camera, far: silent from here.
@@ -256,7 +257,7 @@ export function createSound({camera}) {
 			}
 			for (const {side, me} of over ? [] : factories) {
 				// A generator alone is quiet, only machines that use power count
-				if (me.machines.some(m => m.powered && !(MACHINES[m.type].makes && m.waiting))) {
+				if (me.machines.some(m => MACHINES[m.type].power && isWorking(me, m))) {
 					running.factory.push([-facing(side) * FACTORY_VIEW.x, 1, 0])
 				}
 			}

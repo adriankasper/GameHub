@@ -1,11 +1,15 @@
 // Turns the latest view into moving models, health bars and effects
-import {FACTORY, HQ, STRUCTURES, VEHICLES} from '../data.js'
+import {FACTORY, HQ, RULES, STRUCTURES, VEHICLES} from '../data.js'
 import {angleTo} from '../sim/grid.js'
-import {footprint} from '../sim/factory.js'
+import {footprint, isWorking} from '../sim/factory.js'
 import {THREE, factoryToWorld} from './scene.js'
-import {ENEMY, MINE, machineModel, model, tint} from './models.js'
+import {createSmoke} from './smoke.js'
+import {ENEMY, LAMPS, MINE, machineModel, model, tint} from './models.js'
 
 const ORDER_COLOURS = {move: 0x7ee08a, attack: 0xff6b5e, focus: 0xff6b5e, bombard: 0xffa53d, defend: 0x6bb6ff, retreat: 0xf5e36b, supply: 0xd9b36b}
+// With more vehicles selected, only the artillery still shows its range
+const MOST_RANGES = 4
+const REPAIR = 0x6fdc7c
 const SIZES = {hq: HQ.radius + 1, site: 4}
 
 export function createActors({scene, camera}, side) {
@@ -19,10 +23,62 @@ export function createActors({scene, camera}, side) {
 	const ghostBad = new THREE.MeshBasicMaterial({color: 0xff6b5e, transparent: true, opacity: 0.55})
 	const barShape = new THREE.PlaneGeometry(1, 1)
 	const flash = new THREE.SphereGeometry(1, 12, 8)
+	const cross = new THREE.ShapeGeometry(new THREE.Shape([[-1, -0.3], [-0.3, -0.3], [-0.3, -1], [0.3, -1], [0.3, -0.3], [1, -0.3], [1, 0.3], [0.3, 0.3], [0.3, 1], [-0.3, 1], [-0.3, 0.3], [-1, 0.3]].map(p => new THREE.Vector2(...p))))
+	const shared = [flash, cross]
+	const smoke = createSmoke(scene)
+	let clock = 0
 	let ghost = null
 	let ghostKey = ''
 
 	const paint = (color, opacity = 1) => new THREE.MeshBasicMaterial({color, transparent: true, opacity, depthTest: false, depthWrite: false})
+
+	const disc = new THREE.CircleGeometry(1, 72)
+	const circles = new Map()
+	const paints = new Map()
+
+	// A flat circle on the ground. Shapes and paints are kept, there are only a few different ones
+	function circle(r, colour, filled) {
+		if (!circles.has(r)) {
+			circles.set(r, new THREE.RingGeometry(r - 0.55, r, 96))
+		}
+		if (!paints.has(colour)) {
+			paints.set(colour, {line: paint(colour, 0.75), area: paint(colour, 0.07)})
+		}
+		const group = new THREE.Group()
+		const line = new THREE.Mesh(circles.get(r), paints.get(colour).line)
+		line.renderOrder = 6
+		group.add(line)
+		if (filled) {
+			const area = new THREE.Mesh(disc, paints.get(colour).area)
+			area.scale.setScalar(r)
+			area.renderOrder = 6
+			group.add(area)
+		}
+		group.rotation.x = -Math.PI / 2
+		group.position.y = 0.25
+		return group
+	}
+
+	// rings: [radius, colour, filled]. Only rebuilt when they change
+	function showRanges(actor, rings) {
+		const key = rings.join()
+		if ((actor.ringKey ?? '') === key) {
+			return
+		}
+		actor.ringKey = key
+		actor.ranges?.forEach(r => actor.root.remove(r))
+		actor.ranges = rings.map(ring => circle(...ring))
+		actor.ranges.forEach(r => actor.root.add(r))
+	}
+
+	const weaponRings = (weapon, colour) => !weapon ? [] :
+		[[weapon.range, colour, true], ...(weapon.minRange ? [[weapon.minRange, 0xff6b5e, false]] : [])]
+
+	const area = new THREE.Mesh(disc, paint(0xffd94a, 0.3))
+	area.rotation.x = -Math.PI / 2
+	area.renderOrder = 6
+	area.visible = false
+	scene.add(area)
 
 	// Bars and rings are drawn over trees, so units in a forest can still be found by their owner
 	function addMarks(actor, size, mine) {
@@ -110,6 +166,7 @@ export function createActors({scene, camera}, side) {
 
 	function sync(view, selection) {
 		const alive = new Set()
+		const few = view.units.filter(u => selection.has(u.id)).length <= MOST_RANGES
 		for (const u of view.units) {
 			const def = VEHICLES[u.type]
 			const mine = u.owner === home
@@ -121,6 +178,8 @@ export function createActors({scene, camera}, side) {
 			actor.ring.material.color.set(u.silent ? 0xc58bff : mine ? 0xffffff : 0xff6b5e)
 			actor.ring.material.opacity = selection.has(u.id) ? 1 : 0.5
 			showOrder(actor, u, selection.has(u.id))
+			showRanges(actor, selection.has(u.id) && (few || u.type === 'artillery') ? weaponRings(def.weapon, mine ? 0xffffff : 0xff6b5e) : [])
+			actor.repairing = mine && u.repairing
 		}
 		for (const h of view.hqs) {
 			const mine = h.owner === home
@@ -128,6 +187,7 @@ export function createActors({scene, camera}, side) {
 			Object.assign(actor.goal, {x: h.x, z: h.z, rot: h.owner ? -Math.PI / 2 : Math.PI / 2, aim: h.aim ?? 0})
 			setBar(actor, (h.hp ?? HQ.hp) / HQ.hp, h.seen)
 			actor.ring.visible = selection.has(h.id)
+			showRanges(actor, selection.has(h.id) ? [...weaponRings(HQ.weapon, mine ? 0xffffff : 0xff6b5e), [RULES.repair.range + HQ.radius, REPAIR, false]] : [])
 			if (actor.seen !== h.seen) {
 				// Out of sight it is only a faint outline above the fog
 				remove(h.id)
@@ -149,6 +209,9 @@ export function createActors({scene, camera}, side) {
 			actor.ring.visible = true
 			actor.ring.material.color.set(mine ? MINE : s.side === 'enemy' ? ENEMY : s.side === 'neutral' ? 0xffffff : 0x9aa294)
 			actor.ring.material.opacity = selection.has(s.id) ? 1 : 0.45
+			const def = STRUCTURES[look]
+			showRanges(actor, !selection.has(s.id) || !def ? [] :
+				look === 'depot' ? [[RULES.repair.range + def.radius, REPAIR, true]] : weaponRings(def.weapon, mine ? 0xffffff : 0xff6b5e))
 		}
 		for (const s of view.shells) {
 			alive.add(s.id)
@@ -161,7 +224,7 @@ export function createActors({scene, camera}, side) {
 			Object.assign(actors.get(s.id).goal, {x: s.x, z: s.z, y: s.y})
 		}
 		for (const f of view.flights) {
-			const actor = ensure(f.id, 'recon', {mine: f.owner === home, marks: false}, alive)
+			const actor = ensure(f.id, f.type, {mine: f.owner === home, marks: false}, alive)
 			Object.assign(actor.goal, {x: f.x, z: f.z, y: 16, rot: f.rot})
 		}
 		for (const w of view.wrecks) {
@@ -174,8 +237,8 @@ export function createActors({scene, camera}, side) {
 			}
 			Object.assign(actor.goal, {x: w.x, z: w.z, rot: w.rot, y: -0.15})
 		}
-		const machines = view.factories ? view.factories.flatMap((me, owner) => me.machines.map(m => [m, owner])) : view.me.machines.map(m => [m, side])
-		for (const [m, owner] of machines) {
+		const machines = view.factories ? view.factories.flatMap((me, owner) => me.machines.map(m => [m, owner, me])) : view.me.machines.map(m => [m, side, view.me])
+		for (const [m, owner, me] of machines) {
 			const {w, h} = footprint(m)
 			const at = factoryToWorld(owner, m.x + w / 2, m.y + h / 2)
 			alive.add(m.id)
@@ -192,6 +255,11 @@ export function createActors({scene, camera}, side) {
 			const actor = actors.get(m.id)
 			Object.assign(actor.goal, {x: at.x, z: at.z})
 			actor.body.scale.y = 0.15 + 0.85 * m.built
+			const working = isWorking(me, m)
+			Object.assign(actor, {parts: actor.body.userData, working})
+			if (actor.parts.lamp) {
+				actor.parts.lamp.material = LAMPS[working ? 'working' : m.built < 1 ? 'idle' : m.waiting ? 'waiting' : !m.on || m.queue.length ? 'stopped' : 'idle']
+			}
 			// An idle machine has nothing to show
 			setBar(actor, m.built < 1 ? m.built : m.work || 1, false)
 			actor.fill.material.color.set(m.built < 1 ? 0xf2c230 : 0x6fdc7c)
@@ -238,8 +306,48 @@ export function createActors({scene, camera}, side) {
 		}
 	}
 
+	// Machines run up and down smoothly, and smoke only while they work
+	function animate(actor, dt) {
+		const {parts, root, body} = actor
+		actor.pace = (actor.pace ?? 0) + ((actor.working ? 1 : 0) - (actor.pace ?? 0)) * Math.min(1, dt * 3)
+		actor.phase = (actor.phase ?? Math.random() * 6) + dt * 4 * actor.pace
+		for (const {object, speed} of parts.spins) {
+			object.rotation.y += speed * actor.pace * dt
+		}
+		for (const {object, height, y} of parts.pumps) {
+			object.position.y = y + Math.sin(actor.phase) * height
+		}
+		for (const spot of actor.working ? parts.smoke : []) {
+			spot.wait = (spot.wait ?? Math.random() * 0.4) - dt
+			if (spot.wait <= 0) {
+				spot.wait = 0.3 + Math.random() * 0.2
+				smoke.puff(root.position.x + body.position.x + spot.x, spot.y, root.position.z + spot.z, spot.size, spot.shade)
+			}
+		}
+	}
+
+	function showRepair(actor) {
+		const mark = new THREE.Mesh(cross, paint(0xc9ffd2))
+		mark.quaternion.copy(camera.quaternion)
+		mark.renderOrder = 9
+		const {x, z} = actor.root.position
+		const aside = (Math.random() - 0.5) * 2.5
+		addEffect(mark, 1.1, k => {
+			mark.position.set(x + aside, 4.5 + k * 3, z)
+			mark.material.opacity = 1 - k
+		})
+	}
+
 	return {
 		sync, play,
+		// The area a plane would cover, or nothing
+		showArea(at, r) {
+			area.visible = !!at
+			if (at) {
+				area.position.set(at.x, 0.3, at.z)
+				area.scale.setScalar(r)
+			}
+		},
 		// Shows where an order was given
 		ping(x, z, type) {
 			const ring = new THREE.Mesh(new THREE.RingGeometry(0.8, 1, 24), paint(ORDER_COLOURS[type] ?? 0xffffff))
@@ -274,7 +382,15 @@ export function createActors({scene, camera}, side) {
 		},
 		draw(dt) {
 			const k = 1 - Math.exp(-dt * 11)
+			const beat = Math.floor(clock / 0.7) !== Math.floor((clock += dt) / 0.7)
+			smoke.draw(dt)
 			for (const actor of actors.values()) {
+				if (actor.parts) {
+					animate(actor, dt)
+				}
+				if (beat && actor.repairing) {
+					showRepair(actor)
+				}
 				const {root, body, turret, goal} = actor
 				const step = actor.fresh ? 1 : k
 				actor.fresh = false
@@ -302,7 +418,7 @@ export function createActors({scene, camera}, side) {
 					effects.splice(effects.indexOf(e), 1)
 					scene.remove(e.object)
 					e.object.material.dispose()
-					if (e.object.geometry !== flash) {
+					if (!shared.includes(e.object.geometry)) {
 						e.object.geometry.dispose()
 					}
 				} else {

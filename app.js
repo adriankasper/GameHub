@@ -167,6 +167,7 @@ function render(snapshot) {
 	const {players, proposal, ready, seats, gameId, state} = snapshot
 	const game = games[gameId]
 	const seated = seatedPlayers(snapshot)
+	const spectators = players.filter(p => !seats.includes(p.id))
 
 	if (listing && players.length) {
 		directory.announce({...listing, game: game?.name ?? 'In lobby', count: players.length})
@@ -191,13 +192,14 @@ function render(snapshot) {
 	}
 	if (game?.mount) {
 		if (running) {
-			running.update(state, seated)
+			running.update(state, seated, spectators)
 			return
 		}
 		$('game').replaceChildren()
 		running = game.mount($('game'), {
 			state,
 			players: seated,
+			spectators,
 			selfId: session.selfId,
 			send: data => session.send(data),
 			broadcast: data => session.broadcast(data),

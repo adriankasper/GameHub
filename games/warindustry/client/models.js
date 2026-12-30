@@ -47,6 +47,37 @@ function wheels(parent, width, spots) {
 	}
 }
 
+// Lamps glow, so they are easy to see from above
+export const LAMPS = Object.fromEntries(Object.entries({working: 0x5dff7a, waiting: 0xffd23d, stopped: 0xff4b3e, idle: 0x3a3f3b})
+	.map(([state, color]) => [state, new THREE.MeshBasicMaterial({color})]))
+
+function lamp(g, x, y, z) {
+	tube(g, 0x33383a, 0.12, 0.12, 0.8, x, y + 0.4, z)
+	g.userData.lamp = part(g, shape('SphereGeometry', [0.42, 10, 8]), 0, x, y + 1, z)
+	g.userData.lamp.material = LAMPS.idle
+}
+
+// Parts that turn (radians per second) or go up and down (metres) while a machine is working
+const spins = (g, object, speed) => g.userData.spins.push({object, speed})
+const pumps = (g, object, height) => g.userData.pumps.push({object, height, y: object.position.y})
+
+function fan(g, x, y, z, r) {
+	tube(g, 0x3b403f, r, r, 0.3, x, y, z)
+	const blades = new THREE.Group()
+	blades.position.set(x, y + 0.25, z)
+	box(blades, 0xe8eae2, r * 1.8, 0.1, r * 0.4, 0, 0, 0)
+	box(blades, 0xe8eae2, r * 0.4, 0.1, r * 1.8, 0, 0, 0)
+	g.add(blades)
+	spins(g, blades, 7)
+}
+
+// Where smoke comes out, and how dark it is
+function chimney(g, x, y, z, h, r, shade) {
+	tube(g, 0x6b6f6a, r * 0.8, r, h, x, y + h / 2, z)
+	tube(g, 0xb5533c, r * 0.95, r * 0.95, h * 0.18, x, y + h * 0.85, z)
+	g.userData.smoke.push({x, y: y + h, z, size: r * 1.7, shade})
+}
+
 function gun(parent, y, z = 0) {
 	const turret = new THREE.Group()
 	turret.position.set(0, y, z)
@@ -99,6 +130,16 @@ const BUILD = {
 		box(g, colour, 2.4, 0.12, 0.7, 0, 0.2, -2)
 		box(g, colour, 0.12, 1, 0.8, 0, 0.6, -2)
 		box(g, 0x1c1f20, 1.8, 0.1, 0.12, 0, 0, 2.4)
+	},
+	bomber(g, colour) {
+		box(g, 0x4c5358, 1.2, 1.1, 6.6, 0, 0, 0)
+		box(g, colour, 11, 0.2, 1.9, 0, 0.35, 0.6)
+		box(g, colour, 4, 0.15, 0.9, 0, 0.3, -2.9)
+		box(g, colour, 0.15, 1.5, 1.1, 0, 0.9, -2.9)
+		for (const x of [-2.6, 2.6]) {
+			tube(g, 0x2e3231, 0.45, 0.45, 1.8, x, 0.3, 1.3).rotation.x = Math.PI / 2
+			box(g, 0x1c1f20, 1.9, 0.1, 0.1, x, 0.3, 2.3)
+		}
 	},
 	hq(g, colour) {
 		box(g, 0x777b72, 11, 0.6, 11, 0, 0.3, 0)
@@ -155,14 +196,29 @@ const MACHINE = {
 	generator(g, w, d) {
 		box(g, 0x4f5a63, w, 1.6, d, 0, 0.8, 0)
 		for (const x of [-w / 4, w / 4]) {
-			tube(g, 0xdadcd3, 0.7, 0.9, 3, x, 2.6, 0)
+			chimney(g, x, 1.6, -d * 0.18, 2.6, 0.8, 0.95)
 		}
-		box(g, 0xf2c230, w * 0.9, 0.3, 0.4, 0, 1.7, d * 0.35)
+		fan(g, 0, 1.75, d * 0.25, 1)
+		box(g, 0xf2c230, w * 0.9, 0.3, 0.3, 0, 1.7, d * 0.46)
+		lamp(g, w * 0.4, 1.6, d * 0.2)
 	},
 	extractor(g, w, d) {
 		box(g, 0x6b5a45, w, 1.1, d, 0, 0.55, 0)
-		tube(g, 0x3b3f3c, 0.5, 1.5, 4.2, 0, 3, 0)
-		box(g, 0xb08a4c, w * 0.4, 0.9, d * 0.3, w * 0.25, 1.5, d * 0.3)
+		for (const x of [-1.1, 1.1]) {
+			box(g, 0x3b3f3c, 0.35, 3.6, 0.35, x, 2.6, 0)
+		}
+		box(g, 0x3b3f3c, 2.9, 0.4, 0.6, 0, 4.4, 0)
+		const drill = new THREE.Group()
+		drill.position.set(0, 2.6, 0)
+		tube(drill, 0xd5a63a, 0.55, 0.1, 2.6, 0, 0, 0)
+		box(drill, 0xe8eae2, 2, 0.25, 0.5, 0, 1, 0)
+		box(drill, 0xe8eae2, 0.5, 0.25, 2, 0, 1, 0)
+		g.add(drill)
+		spins(g, drill, 5)
+		pumps(g, drill, 0.6)
+		box(g, 0xb08a4c, w * 0.35, 0.9, d * 0.28, w * 0.28, 1.5, d * 0.32)
+		chimney(g, -w * 0.33, 1.1, -d * 0.33, 1.8, 0.4, 0.8)
+		lamp(g, -w * 0.36, 1.1, d * 0.36)
 	},
 	storage(g, w, d) {
 		box(g, 0x6d7068, w, 0.4, d, 0, 0.2, 0)
@@ -170,17 +226,38 @@ const MACHINE = {
 		tube(g, 0xb9bcb2, r, r, 3.2, 0, 1.9, 0)
 		tube(g, 0x8d9088, 0.3, r, 0.8, 0, 3.8, 0)
 	},
-	light: (g, w, d) => hall(g, w, d, 2.6, 0x3f86e8),
-	heavy: (g, w, d) => hall(g, w, d, 4, 0x7a4f9e),
-	aircraft: (g, w, d) => hall(g, w, d, 3, 0x3aa17e)
+	light(g, w, d) {
+		hall(g, w, d, 2.6, 0x3f86e8, 1)
+		// What it makes stands on the roof, so the halls can be told apart
+		sign(g, 'jeep', 0, 3, d * 0.2, 0.8)
+	},
+	heavy(g, w, d) {
+		hall(g, w, d, 4, 0x7a4f9e, 2)
+		sign(g, 'tank', 0, 4.4, d * 0.2, 0.9)
+	},
+	aircraft(g, w, d) {
+		hall(g, w, d, 3, 0x3aa17e, 1)
+		sign(g, 'recon', 0, 3.9, d * 0.08, 0.6)
+	}
 }
 
-function hall(g, w, d, h, colour) {
+function hall(g, w, d, h, colour, chimneys) {
 	box(g, 0x9a9d92, w, h, d, 0, h / 2, 0)
 	box(g, colour, w + 0.1, 0.4, d + 0.1, 0, h, 0)
-	for (let x = -w / 2 + 1; x < w / 2; x += 2) {
-		box(g, 0x6d7068, 0.8, 0.6, d * 0.8, x, h + 0.4, 0)
+	for (let n = 0; n < chimneys; n++) {
+		chimney(g, -w / 2 + 1 + n * 1.7, h, -d / 2 + 1, 2.4, 0.6, 0.5)
 	}
+	fan(g, w / 2 - 1.2, h + 0.3, -d / 2 + 1.2, 0.85)
+	lamp(g, w / 2 - 0.6, h + 0.2, d / 2 - 0.6)
+}
+
+function sign(g, type, x, y, z, size) {
+	const copy = new THREE.Group()
+	BUILD[type](copy, 0xe8eae2)
+	copy.position.set(x, y, z)
+	copy.rotation.y = Math.PI / 2
+	copy.scale.setScalar(size)
+	g.add(copy)
 }
 
 // Returns {group, turret}
@@ -189,8 +266,10 @@ export function model(type, mine) {
 	return {group, turret: BUILD[type](group, mine ? MINE : ENEMY) ?? null}
 }
 
+// userData tells what moves, smokes and glows while it works
 export function machineModel(type, w, d) {
 	const group = new THREE.Group()
+	Object.assign(group.userData, {spins: [], pumps: [], smoke: [], lamp: null})
 	MACHINE[type](group, w - 0.4, d - 0.4)
 	return group
 }

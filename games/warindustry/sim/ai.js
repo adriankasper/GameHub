@@ -1,6 +1,6 @@
 // The computer opponent for a lone player. It sends the same actions as a person and only uses what its side has seen.
 // What makes the difficulties different is in data.js
-import {AI, FACTORY, HQ_X, MACHINES, STRUCTURES, VEHICLES} from '../data.js'
+import {AI, FACTORY, HQ, HQ_X, MACHINES, STRUCTURES, VEHICLES} from '../data.js'
 import {cellAt} from './grid.js'
 import {gap} from './combat.js'
 import {capacity, fits, price} from './factory.js'
@@ -11,6 +11,10 @@ const GUARDED = 45
 // Orders are only repeated when the goal moved further than a formation is wide
 const SAME_PLACE = 30
 const GATHERED = 38
+// Below this share of its health a position gets a repair truck
+const DAMAGED = 0.6
+// Vehicles below the first share rest near a workshop until they reach the second
+const REST = [0.5, 0.95]
 // A place is given up after this many tries, or an ambush could eat scouts forever
 const TRIES = 2
 
@@ -25,6 +29,7 @@ export const createAI = level => ({
 	level,
 	next: 0,
 	heavies: 0, // how many were ordered, to go through the list
+	spotted: {}, // where visible enemies were at the last look, to see where they are heading
 	enemySites: [], // last known, like a person would remember them
 	tries: LOOKOUTS.map(() => 0),
 	scouts: [],
@@ -35,6 +40,7 @@ export const createAI = level => ({
 
 const count = (list, test) => list.filter(test).length
 const worth = units => units.reduce((sum, u) => sum + VEHICLES[u.type].cost * u.hp / VEHICLES[u.type].hp, 0)
+const health = u => u.hp / VEHICLES[u.type].hp
 const due = (list, time) => list.filter(([from]) => from <= time).map(([, what]) => what)
 const nearest = (list, to) => list.reduce((best, item) => !best || gap(item, to) < gap(best, to) ? item : best, null)
 const middle = units => ({
@@ -81,8 +87,13 @@ function wantedSite(state, player, ai, plan, enemies) {
 	if (started) {
 		return {site: started, kind: started.kind}
 	}
+	const calm = s => enemies.every(e => gap(e, s) > GUARDED)
+	const damaged = mine.find(s => s.status === 'active' && s.hp < STRUCTURES[s.kind].hp * DAMAGED && calm(s))
+	if (damaged) {
+		return {site: damaged, kind: damaged.kind}
+	}
 	const kind = plan[mine.length]
-	const free = state.sites.filter(s => s.found[player] && s.owner !== player && !ai.enemySites.includes(s.id) && enemies.every(e => gap(e, s) > GUARDED))
+	const free = state.sites.filter(s => s.found[player] && s.owner !== player && !ai.enemySites.includes(s.id) && calm(s))
 	const site = nearest(free, state.hqs[player])
 	return kind && site ? {site, kind} : null
 }
@@ -132,7 +143,9 @@ function manage(state, player, ai, level, enemies, danger, act) {
 		if (lost.length) {
 			act({type: 'order', ids: lost.map(u => u.id), order: 'supply', site: site.id})
 		}
-		let loads = Math.ceil((STRUCTURES[kind].cost - site.delivered) / VEHICLES.truck.cargo) - trucks.length
+		// One load repairs any damage
+		const missing = site.status === 'active' ? 1 : Math.ceil((STRUCTURES[kind].cost - site.delivered) / VEHICLES.truck.cargo)
+		let loads = missing - trucks.length
 		for (const truck of me.ready.filter(r => r.type === 'truck').slice(0, Math.max(0, loads))) {
 			if (budget >= VEHICLES.truck.cargo) {
 				act({type: 'deploy', id: truck.id, point: 'base', site: site.id})
@@ -147,6 +160,10 @@ function manage(state, player, ai, level, enemies, danger, act) {
 		}
 	}
 
+	const hangar = idle('aircraft')
+	if (hangar && !weak && count(me.ready, r => r.type === 'bomber') < level.bombers) {
+		order(hangar, 'bomber')
+	}
 	if (armed.length < level.army) {
 		for (const heavy of me.machines.filter(m => m.type === 'heavy' && m.built >= 1 && !m.queue.length)) {
 			if (order(heavy, level.heavies[ai.heavies % level.heavies.length])) {
@@ -197,6 +214,28 @@ function scout(state, player, ai, level, act) {
 	return ai.scouts.map(s => s.id)
 }
 
+// Bombs the most valuable group in sight, aiming ahead of it if it moves
+function bomb(state, player, ai, level, enemies, act) {
+	const plane = state.players[player].ready.find(r => r.type === 'bomber')
+	const {radius, speed} = VEHICLES.bomber.flight
+	const armour = enemies.filter(e => VEHICLES[e.type].armored || e.type === 'artillery')
+	let best = null
+	for (const e of plane ? armour : []) {
+		const group = armour.filter(o => gap(o, e) < radius)
+		if (worth(group) >= level.bombWorth && (!best || worth(group) > worth(best))) {
+			best = group
+		}
+	}
+	if (best) {
+		const at = middle(best)
+		const before = best.map(e => ai.spotted[e.id]).filter(Boolean)
+		const time = gap(at, state.hqs[player]) / speed / level.think
+		const old = before.length === best.length ? middle(before) : at
+		act({type: 'deploy', id: plane.id, x: at.x + (at.x - old.x) * time, z: at.z + (at.z - old.z) * time})
+	}
+	ai.spotted = Object.fromEntries(enemies.map(e => [e.id, {x: e.x, z: e.z}]))
+}
+
 function send(units, order, {x, z}, act) {
 	const late = units.filter(u => !u.order || gap(u.order, {x, z}) > SAME_PLACE)
 	if (late.length) {
@@ -219,7 +258,14 @@ function command(state, player, ai, level, supplied, threat, busy, act) {
 	if (squad.length && worth(squad) < ai.strength * level.giveUp) {
 		squad = []
 	}
-	const reserve = army.filter(u => !squad.includes(u))
+	const waiting = army.filter(u => !squad.includes(u))
+	const workshops = [state.hqs[player], ...state.sites.filter(s => s.owner === player && s.kind === 'depot' && s.status === 'active')]
+	const resting = level.repairs && !threat ? waiting.filter(u => health(u) < REST[u.repairing ? 1 : 0]) : []
+	for (const unit of resting.filter(u => !u.repairing)) {
+		const shop = nearest(workshops, unit)
+		send([unit], 'move', {x: shop.x + (player ? -1 : 1) * (HQ.radius + 5), z: shop.z}, act)
+	}
+	const reserve = waiting.filter(u => !resting.includes(u))
 	const post = front(state, player, supplied)
 
 	if (threat) {
@@ -265,6 +311,7 @@ export function think(state, player, ai, act) {
 	const mine = state.sites.filter(s => s.owner === player)
 	const intruders = enemies.filter(e => gap(e, home) < HOME || mine.some(s => gap(e, s) < GUARDED))
 	const danger = intruders.some(e => gap(e, home) < HOME && VEHICLES[e.type].weapon)
+	bomb(state, player, ai, level, enemies, act)
 	const supplied = manage(state, player, ai, level, enemies, danger, act)
 	const busy = scout(state, player, ai, level, act)
 	command(state, player, ai, level, supplied, nearest(intruders, home), busy, act)

@@ -6,7 +6,7 @@ import {worldToFactory} from './scene.js'
 const PAN = {KeyW: [0, -1], ArrowUp: [0, -1], KeyS: [0, 1], ArrowDown: [0, 1], KeyA: [-1, 0], ArrowLeft: [-1, 0], KeyD: [1, 0], ArrowRight: [1, 0]}
 const COMMANDS = {KeyQ: 'attack', KeyE: 'defend', KeyR: 'retreat', KeyB: 'bombard', KeyM: 'move'}
 
-// game holds what the screen shares: view, selection, tool, act(), select(), setTool(), factories(), goHome(), goFactory(), goAlert(), toggleFly()
+// game holds what the screen shares: view, selection, tool, watching, waiting, toast(), act(), select(), setTool(), factories(), goHome(), goFactory(), goAlert(), toggleFly()
 export function createInput(root, world, actors, game) {
 	const canvas = world.renderer.domElement
 	const box = document.createElement('div')
@@ -19,7 +19,7 @@ export function createInput(root, world, actors, game) {
 	let drag = null
 
 	// Spectators can look at anyone's units, but not order them around
-	const own = () => game.view.units.filter(u => game.spectator || u.owner === game.view.side)
+	const own = () => game.view.units.filter(u => game.watching || u.owner === game.view.side)
 	const selected = () => own().filter(u => game.selection.has(u.id))
 	const playing = () => game.view.winner === null && !game.spectator
 
@@ -82,6 +82,13 @@ export function createInput(root, world, actors, game) {
 		}
 		const site = siteAt(x, y)
 		const trucks = units.filter(u => u.cargo)
+		if (site && trucks.length && site.side !== 'mine' && !site.plan) {
+			// The trucks leave as soon as the player has decided
+			game.select([site.id], false)
+			game.waiting = {site: site.id, ids: trucks.map(u => u.id)}
+			game.toast('Choose what to build there first', 'bad')
+			return
+		}
 		if (site && trucks.length) {
 			game.act({type: 'order', ids: trucks.map(u => u.id), order: 'supply', site: site.id})
 			actors.ping(site.x, site.z, 'supply')
@@ -102,7 +109,7 @@ export function createInput(root, world, actors, game) {
 			game.select([unit.id], add)
 			return
 		}
-		const thing = siteAt(x, y) ?? nearest(game.view.hqs.filter(h => game.spectator || h.owner === game.view.side), x, y, scale() * 7, 2) ?? machineAt(x, y)
+		const thing = siteAt(x, y) ?? nearest(game.view.hqs.filter(h => game.watching || h.owner === game.view.side), x, y, scale() * 7, 2) ?? machineAt(x, y)
 		game.select(thing ? [thing.id] : [], false)
 	}
 
@@ -138,9 +145,9 @@ export function createInput(root, world, actors, game) {
 			} else if (tool.order !== 'supply') {
 				order(tool.order, x, y)
 			}
-		} else if (tool.type === 'recon') {
+		} else if (tool.type === 'flight') {
 			const at = world.pick(x, y)
-			const plane = game.view.me.ready.find(r => r.type === 'recon')
+			const plane = game.view.me.ready.find(r => r.type === tool.vehicle)
 			if (at && plane) {
 				game.act({type: 'deploy', id: plane.id, ...at})
 				actors.ping(at.x, at.z, 'move')
@@ -313,6 +320,8 @@ export function createInput(root, world, actors, game) {
 			}
 			const machine = game.tool?.type === 'place' ? ghostMachine() : null
 			actors.showGhost(machine, machine && fits(game.view.me.machines, machine))
+			const {vision, radius} = game.tool?.type === 'flight' ? VEHICLES[game.tool.vehicle].flight : {}
+			actors.showArea(vision || radius ? world.pick(mouse.x, mouse.y) : null, vision ?? radius)
 			canvas.style.cursor = game.tool ? 'crosshair' : ''
 		},
 		destroy() {
