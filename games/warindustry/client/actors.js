@@ -5,9 +5,9 @@ import {footprint, isWorking} from '../sim/factory.js'
 import {fullHealth} from '../sim/sites.js'
 import {THREE, factoryToWorld} from './scene.js'
 import {createSmoke} from './smoke.js'
-import {ENEMY, LAMPS, MINE, machineModel, model, tint} from './models.js'
+import {ENEMY, LAMPS, MINE, assembly, machineModel, model, tint} from './models.js'
 
-const ORDER_COLOURS = {move: 0x7ee08a, attack: 0xff6b5e, focus: 0xff6b5e, bombard: 0xffa53d, defend: 0x6bb6ff, retreat: 0xf5e36b, supply: 0xd9b36b}
+const ORDER_COLOURS = {move: 0x7ee08a, attack: 0xff6b5e, focus: 0xff6b5e, bombard: 0xffa53d, defend: 0x6bb6ff, retreat: 0xf5e36b, supply: 0xd9b36b, rally: 0x9fe6ff}
 // With more vehicles selected, only the artillery still shows its range
 const MOST_RANGES = 4
 const REPAIR = 0x6fdc7c
@@ -36,6 +36,7 @@ export function createActors({scene, camera}, side) {
 
 	const paint = (color, opacity = 1) => new THREE.MeshBasicMaterial({color, transparent: true, opacity, depthTest: false, depthWrite: false})
 
+	const flagPaints = [paint(0x8fc0ff), paint(0xff8a80)]
 	const disc = new THREE.CircleGeometry(1, 72)
 	const circles = new Map()
 	const paints = new Map()
@@ -268,6 +269,15 @@ export function createActors({scene, camera}, side) {
 			const {w, h} = footprint(m)
 			const at = factoryToWorld(owner, m.x + w / 2, m.y + h / 2)
 			alive.add(m.id)
+			if (m.rally) {
+				const isNew = !actors.has(`rally${m.id}`)
+				const flag = ensure(`rally${m.id}`, 'flag', {mine: owner === home, marks: false}, alive)
+				if (isNew) {
+					// Often stands where nothing is in sight, so it is drawn above the fog
+					tint(flag.body, flagPaints[owner === home ? 0 : 1]).traverse(o => o.renderOrder = 9)
+				}
+				Object.assign(flag.goal, {x: m.rally.x, z: m.rally.z})
+			}
 			if (!actors.has(m.id)) {
 				// Grid columns run along z, rows along x
 				const body = machineModel(m.type, h * FACTORY.cell, w * FACTORY.cell, side === 1)
@@ -284,8 +294,9 @@ export function createActors({scene, camera}, side) {
 			const working = isWorking(me, m)
 			Object.assign(actor, {parts: actor.body.userData, working})
 			if (actor.parts.lamp) {
-				actor.parts.lamp.material = LAMPS[working ? 'working' : m.built < 1 ? 'idle' : m.waiting ? 'waiting' : !m.on || m.queue.length ? 'stopped' : 'idle']
+				actor.parts.lamp.material = LAMPS[working ? 'working' : m.built < 1 ? 'idle' : m.waiting || m.paused ? 'waiting' : !m.on || m.queue.length ? 'stopped' : 'idle']
 			}
+			showWork(actor, m, owner === home, h * FACTORY.cell, w * FACTORY.cell)
 			// An idle machine has nothing to show
 			setBar(actor, m.built < 1 ? m.built : m.work || 1, false)
 			actor.fill.material.color.set(m.built < 1 ? BUILDING : 0x6fdc7c)
@@ -333,9 +344,33 @@ export function createActors({scene, camera}, side) {
 		}
 	}
 
+	// The vehicle in the making takes the place of the logo on the roof
+	function showWork(actor, machine, mine, w, d) {
+		const next = machine.built < 1 ? undefined : machine.queue[0]
+		if (actor.making !== next?.id) {
+			const {logo} = actor.body.userData
+			if (actor.assembly) {
+				actor.body.remove(actor.assembly.group)
+			}
+			actor.making = next?.id
+			actor.assembly = next ? assembly(next.type, mine, w, d) : null
+			actor.shown = machine.work
+			logo.visible = !next
+			if (next) {
+				actor.assembly.group.position.copy(logo.position)
+				actor.body.add(actor.assembly.group)
+			}
+		}
+		actor.progress = machine.work
+	}
+
 	// Machines run up and down smoothly, and smoke only while they work
 	function animate(actor, dt) {
 		const {parts, root, body} = actor
+		if (actor.assembly) {
+			actor.shown += (actor.progress - actor.shown) * Math.min(1, dt * 5)
+			actor.assembly.show(actor.shown)
+		}
 		actor.pace = (actor.pace ?? 0) + ((actor.working ? 1 : 0) - (actor.pace ?? 0)) * Math.min(1, dt * 3)
 		actor.phase = (actor.phase ?? Math.random() * 6) + dt * 4 * actor.pace
 		for (const {object, speed} of parts.spins) {

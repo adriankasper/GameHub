@@ -1,6 +1,7 @@
 // Mouse and keyboard: moving the camera, selecting and giving orders
 import {VEHICLES} from '../data.js'
-import {fits, footprint} from '../sim/factory.js'
+import {DEPTH, WIDTH} from '../sim/grid.js'
+import {canRally, fits, footprint} from '../sim/factory.js'
 import {worldToFactory} from './scene.js'
 
 const PAN = {KeyW: [0, -1], ArrowUp: [0, -1], KeyS: [0, 1], ArrowDown: [0, 1], KeyA: [-1, 0], ArrowLeft: [-1, 0], KeyD: [1, 0], ArrowRight: [1, 0]}
@@ -67,9 +68,30 @@ export function createInput(root, world, actors, game) {
 		actors.ping(at.x, at.z, name)
 	}
 
+	const ownMachines = () => game.view.me?.machines.filter(m => canRally(m.type)) ?? []
+
+	// Where the finished vehicles of these factories gather
+	function setRally(machines, x, y) {
+		const at = world.pick(x, y)
+		if (!at || !playing()) {
+			return
+		}
+		if (Math.abs(at.x) > WIDTH / 2 || Math.abs(at.z) > DEPTH / 2) {
+			game.toast('Pick a place on the battlefield', 'bad')
+			return
+		}
+		machines.forEach(m => game.act({type: 'rally', id: m.id, x: at.x, z: at.z}))
+		actors.ping(at.x, at.z, 'rally')
+	}
+
 	// Right click does what makes sense for the thing under the cursor
 	function smartOrder(x, y) {
 		const units = selected()
+		const machines = ownMachines().filter(m => game.selection.has(m.id))
+		if (machines.length) {
+			setRally(machines, x, y)
+			return
+		}
 		if (!units.length || !playing()) {
 			return
 		}
@@ -145,6 +167,10 @@ export function createInput(root, world, actors, game) {
 			} else if (tool.order !== 'supply') {
 				order(tool.order, x, y)
 			}
+		} else if (tool.type === 'rally') {
+			setRally(ownMachines().filter(m => keep || m.id === tool.machine), x, y)
+			game.setTool(null)
+			return
 		} else if (tool.type === 'flight') {
 			const at = world.pick(x, y)
 			const plane = game.view.me.ready.find(r => r.type === tool.vehicle)

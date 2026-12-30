@@ -321,6 +321,12 @@ Each player has an HQ located in their base area.
 - Vehicle depots allow players to deploy vehicles closer to the frontline.
 - Deployment locations should be visible and selectable through the game interface.
 
+### Rally points
+- Every light and heavy vehicle factory can have a rally point on the battlefield, marked with a flag only its owner sees.
+- Its finished vehicles deploy on their own, from the HQ or the depot nearest to the point. They fight what they meet on the way and hold the place.
+- Vehicles from that factory that already wait to be deployed leave as well. With a full army they wait until there is room.
+- Supply trucks and planes need a target, so they always wait for the player.
+
 ---
 
 ## 11. Multiplayer and Synchronization
@@ -488,6 +494,8 @@ Vehicles are manufactured inside their respective factories.
 - Production pauses if the factory does not have enough materials or power.
 - Materials are deducted when production begins.
 - Once production finishes, the vehicle enters the deployment queue.
+- The vehicle being made appears on the roof of its factory piece by piece, as far as production has come. An idle factory shows its logo.
+- Repeat: a factory can put every finished vehicle back into its queue, so it keeps making the same mix. It pauses while the army is full, counting vehicles that wait to be deployed.
 
 Players can change the production queue at any time. Cancelled production should refund a portion of the materials, depending on how much production has already completed.
 

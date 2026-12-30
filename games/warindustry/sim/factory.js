@@ -3,7 +3,11 @@ import {FACTORY, MACHINES, RULES, STRUCTURES, VEHICLES} from '../data.js'
 import {count, makeId} from './combat.js'
 import {tell} from './events.js'
 
-const created = (type, x, y, turned = false) => ({id: makeId(), type, x, y, turned, built: 0, on: true, powered: false, queue: [], work: 0, paid: false, waiting: 0})
+const created = (type, x, y, turned = false) => ({
+	id: makeId(), type, x, y, turned, built: 0, on: true, powered: false, queue: [], work: 0, paid: false, waiting: 0,
+	// rally: where finished vehicles drive on their own. repeat: what is finished is queued again. paused: repeating with a full army
+	rally: null, repeat: false, paused: false
+})
 
 export function createFactory() {
 	return {
@@ -91,6 +95,24 @@ export function toggle(me, id) {
 	}
 }
 
+// Trucks and planes need a target, so only fighting vehicles can gather somewhere
+export const canRally = type => !!MACHINES[type].makes?.some(v => VEHICLES[v].weapon)
+
+export function repeat(me, id, on) {
+	const machine = me.machines.find(m => m.id === id)
+	if (machine && MACHINES[machine.type].makes) {
+		machine.repeat = !!on
+	}
+}
+
+// Without a point the vehicles wait to be deployed again
+export function rally(me, id, point) {
+	const machine = me.machines.find(m => m.id === id)
+	if (machine && canRally(machine.type)) {
+		machine.rally = point
+	}
+}
+
 export function enqueue(me, id, type) {
 	const machine = me.machines.find(m => m.id === id)
 	if (machine && MACHINES[machine.type].makes?.includes(type) && machine.queue.length < FACTORY.queueLimit) {
@@ -114,7 +136,7 @@ export function cancel(me, id, item) {
 
 function wantsPower(me, machine) {
 	const def = MACHINES[machine.type]
-	if (machine.built < 1 || !machine.on || !def.power) {
+	if (machine.built < 1 || !machine.on || !def.power || machine.paused) {
 		return false
 	}
 	return def.income ? me.materials < capacity(me) : machine.queue.length > 0
@@ -148,6 +170,11 @@ export function stepFactory(state, player, dt) {
 	}
 	me.supply = me.machines.reduce((sum, m) => sum + (m.built >= 1 ? MACHINES[m.type].supply ?? 0 : 0), 0)
 	me.usage = 0
+	// Repeating stops at a full army, or it would eat up all materials for vehicles nobody can use
+	const full = me.ready.length + state.units.filter(u => u.owner === player).length >= RULES.unitCap
+	for (const m of me.machines) {
+		m.paused = full && m.repeat && !m.paid && m.queue.length > 0
+	}
 	earn(me, positionIncome(state, player) * dt)
 	let left = me.supply
 	// Oldest first, so when power runs out it's the newest machines that stop
@@ -178,11 +205,16 @@ export function stepFactory(state, player, dt) {
 		}
 		m.work += dt / vehicle.time
 		if (m.work >= 1) {
-			me.ready.push({id: m.queue.shift().id, type})
+			me.ready.push({id: m.queue.shift().id, type, from: m.id})
+			if (m.repeat) {
+				m.queue.push({id: makeId(), type})
+			}
 			count(me.stats.built, type)
 			m.paid = false
 			m.work = 0
-			tell(state, player, {type: 'text', tone: 'good', text: `${vehicle.name} is ready to deploy`})
+			if (!m.rally || !vehicle.weapon) {
+				tell(state, player, {type: 'text', tone: 'good', text: `${vehicle.name} is ready to deploy`})
+			}
 		}
 	}
 }

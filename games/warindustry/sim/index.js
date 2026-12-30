@@ -4,13 +4,13 @@ import {CELLS, cellAt, cellX, cellZ, inside} from './grid.js'
 import {generateMap} from './map.js'
 import {nearestFree} from './path.js'
 import {updateVision} from './vision.js'
-import {findEnemy, stepShells} from './combat.js'
+import {findEnemy, gap, stepShells} from './combat.js'
 import {launch, stepFlights} from './flights.js'
 import {createUnit, formation, giveOrder, stepUnits} from './units.js'
 import {createSite, plannedKind, stepBuildings, stepRepairs} from './sites.js'
 import {tell} from './events.js'
 import {createAI, think} from './ai.js'
-import {cancel, createFactory, demolish, enqueue, loadPrice, place, stepFactory, toggle} from './factory.js'
+import {cancel, createFactory, demolish, enqueue, loadPrice, place, rally, repeat, stepFactory, toggle} from './factory.js'
 
 const STEP = 0.1
 
@@ -59,6 +59,30 @@ function spawn(state, owner, type, at, ahead, aside) {
 	return unit
 }
 
+// Vehicles from factories with a rally point leave on their own, from the nearest place they can start at
+function gather(state, player) {
+	const me = state.players[player]
+	for (const item of me.ready.filter(r => r.from && VEHICLES[r.type].weapon)) {
+		const point = me.machines.find(m => m.id === item.from)?.rally
+		if (!point) {
+			continue
+		}
+		const army = state.units.filter(u => u.owner === player)
+		if (army.length >= RULES.unitCap) {
+			return
+		}
+		me.ready.splice(me.ready.indexOf(item), 1)
+		const hq = state.hqs[player]
+		const from = state.sites.filter(s => s.owner === player && s.kind === 'depot' && s.status === 'active')
+			.reduce((best, s) => gap(s, point) < gap(best, point) ? s : best, hq)
+		const unit = spawn(state, player, item.type, from, from === hq ? 14 : 8, Math.random() * 16 - 8)
+		// The first place around the point that nobody else stands on or drives to. Wide apart, because of bombers
+		const spots = formation(RULES.unitCap + 1).map(s => inside(point.x + s.x * 1.8, point.z + s.z * 1.8))
+		const spot = spots.find(s => army.every(u => gap(u.order ?? u, s) > 5)) ?? point
+		giveOrder(unit, {type: 'attack', x: spot.x, z: spot.z})
+	}
+}
+
 export function tick(state, dt, players) {
 	const left = state.ids.findIndex(id => id && !players.some(p => p.id === id))
 	if (left >= 0 && state.winner === null && state.ids[1 - left]) {
@@ -80,6 +104,8 @@ function step(state, dt) {
 	state.step++
 	stepFactory(state, 0, dt)
 	stepFactory(state, 1, dt)
+	gather(state, 0)
+	gather(state, 1)
 	stepUnits(state, dt)
 	stepBuildings(state, dt)
 	stepRepairs(state, dt)
@@ -130,6 +156,8 @@ const ACTIONS = {
 	},
 	demolish: (state, player, {id}) => demolish(state.players[player], id),
 	toggle: (state, player, {id}) => toggle(state.players[player], id),
+	repeat: (state, player, {id, on}) => repeat(state.players[player], id, on),
+	rally: (state, player, {id, x, z}) => rally(state.players[player], id, isPoint(x, z) ? inside(x, z) : null),
 	queue: (state, player, {id, vehicle}) => enqueue(state.players[player], id, vehicle),
 	cancel: (state, player, {id, item}) => cancel(state.players[player], id, item),
 	plan(state, player, {site, kind}) {

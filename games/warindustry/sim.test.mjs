@@ -810,6 +810,73 @@ test('the match statistics add up', () => {
 	assert.deepEqual(me.stats.built, {jeep: 1})
 })
 
+test('vehicles drive to the rally point of their factory on their own', () => {
+	const state = setup()
+	const me = state.players[0]
+	const light = me.machines.find(m => m.type === 'light')
+	const generator = me.machines.find(m => m.type === 'generator')
+	act(state, 'a', {type: 'rally', id: generator.id, x: 0, z: 0})
+	act(state, 'b', {type: 'rally', id: light.id, x: 0, z: 0})
+	assert.deepEqual([generator.rally, light.rally], [null, null])
+	const queue = vehicle => act(state, 'a', {type: 'queue', id: light.id, vehicle})
+	queue('jeep')
+	run(state, 9)
+	assert.equal(me.ready.length, 1, 'waits without a rally point')
+	act(state, 'a', {type: 'rally', id: light.id, x: -150, z: 20})
+	run(state, 0.2)
+	assert.deepEqual([me.ready.length, state.units.length], [0, 1], 'and leaves once there is one')
+	queue('jeep')
+	queue('truck')
+	run(state, 30)
+	assert.deepEqual(me.ready.map(r => r.type), ['truck'])
+	assert.ok(state.units.length === 2 && state.units.every(u => near(u, -150, 20, 11) && u.order.type === 'defend'))
+	assert.ok(Math.hypot(state.units[0].x - state.units[1].x, state.units[0].z - state.units[1].z) > 6)
+	assert.ok(!JSON.stringify(view(state, 'b')).includes('"rally"') || view(state, 'b').me.machines.every(m => !m.rally))
+	Object.assign(state.sites[1], {x: 0, z: 30, owner: 0, kind: 'depot', status: 'active', hp: 350})
+	act(state, 'a', {type: 'rally', id: light.id, x: 10, z: 40})
+	queue('jeep')
+	run(state, 8.4)
+	assert.ok(near(state.units[2], 0, 30, 15), 'starts from the nearest depot')
+	act(state, 'a', {type: 'rally', id: light.id})
+	assert.equal(light.rally, null)
+	while (state.units.length < RULES.unitCap) {
+		add(state, 'jeep', 0, -100, 60)
+	}
+	me.ready.push({id: 'late', type: 'jeep', from: light.id})
+	act(state, 'a', {type: 'rally', id: light.id, x: -150, z: 20})
+	run(state, 1)
+	assert.ok(me.ready.some(r => r.id === 'late'), 'the army is full')
+	state.units.pop()
+	run(state, 1)
+	assert.ok(!me.ready.some(r => r.id === 'late'))
+	assert.deepEqual(JSON.parse(JSON.stringify(state)), state)
+})
+
+test('a repeating factory keeps making its queue until the army is full', () => {
+	const state = setup()
+	const me = state.players[0]
+	me.noCost = true
+	const light = me.machines.find(m => m.type === 'light')
+	act(state, 'a', {type: 'repeat', id: light.id, on: true})
+	act(state, 'a', {type: 'queue', id: light.id, vehicle: 'jeep'})
+	act(state, 'a', {type: 'queue', id: light.id, vehicle: 'truck'})
+	run(state, 2 * (VEHICLES.jeep.time + VEHICLES.truck.time) + 1)
+	assert.deepEqual(me.ready.map(r => r.type), ['jeep', 'truck', 'jeep', 'truck'])
+	assert.equal(light.queue.length, 2)
+	while (state.units.length + me.ready.length < RULES.unitCap) {
+		add(state, 'jeep', 0, -100, 60)
+	}
+	run(state, 20)
+	assert.equal(state.units.length + me.ready.length, RULES.unitCap + 1, 'what was begun is finished')
+	assert.ok(light.paused && !isWorking(me, light))
+	state.units.splice(0, 2)
+	run(state, 1)
+	assert.ok(!light.paused)
+	act(state, 'a', {type: 'repeat', id: light.id, on: false})
+	run(state, 30)
+	assert.equal(light.queue.length, 0)
+})
+
 test('machines only count as working while they do something', () => {
 	const state = setup()
 	const me = state.players[0]

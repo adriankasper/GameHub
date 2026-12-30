@@ -1,6 +1,6 @@
 // The panels around the battlefield. Everything here is drawn from the player's own view
 import {AI, FACTORY, HQ, MACHINES, RULES, STRUCTURES, VEHICLES} from '../data.js'
-import {isWorking, loadPrice, price, salvage, siteIncome, vehiclePrice} from '../sim/factory.js'
+import {canRally, isWorking, loadPrice, price, salvage, siteIncome, vehiclePrice} from '../sim/factory.js'
 import {fullHealth} from '../sim/sites.js'
 import {summary} from './summary.js'
 import {GROUPS, LOUDEST} from './sound.js'
@@ -48,6 +48,7 @@ const HELP = `
 		<li><b>Shift+1-9</b> saves a group, <b>1-9</b> selects it. Double click selects all of a kind.</li>
 		<li>Select a <b>forward position</b>, choose a building and send supply trucks. Each carries ${VEHICLES.truck.cargo} materials.</li>
 		<li>Every finished forward position earns <b>+${RULES.positionIncome}/s</b> per 100 materials its building costs, without power. The one in the centre of the map earns <b>+${RULES.centreBonus}/s</b> more. Each further extractor costs ${MACHINES.extractor.costStep} more than the last.</li>
+		<li>With a <b>rally point</b>, finished vehicles drive there on their own, fight what they meet and hold the place. <b>Repeat</b> keeps a factory making what is in its queue.</li>
 		<li><b>Forests</b> hide vehicles until an enemy almost touches them. Firing gives them away, so use silent mode for ambushes.</li>
 		<li><b>Artillery</b> outranges everything and flattens forests, but is nearly blind and slow.</li>
 		<li><b>Bombers</b> punish tanks that stand close together. <b>Recon planes</b> see even into forests. <b>Turrets</b> shoot down every plane that comes within their range.</li>
@@ -229,6 +230,9 @@ export function createUI(root, game, {leave, endGame}) {
 		if (!m.queue.length) {
 			return ['idle', 'Idle']
 		}
+		if (m.paused) {
+			return ['waiting', 'Army is full']
+		}
 		return !m.powered ? ['stopped', 'No power'] : m.waiting ? ['waiting', 'Needs materials'] : ['working', 'Working']
 	}
 
@@ -240,6 +244,13 @@ export function createUI(root, game, {leave, endGame}) {
 			return watching ? `<span class="${i ? '' : 'on'}" title="${name}">${picture}</span>` :
 				`<button ${attribute({type: 'cancel', id: m.id, item: q.id})} title="Cancel ${name}" class="${i ? '' : 'on'}">${picture}<b>×</b></button>`
 		}).join('')
+	}
+
+	// What a factory does on its own
+	function automation(m) {
+		const gather = canRally(m.type) ? button('⚑ Rally point', {ui: 'tool', tool: {type: 'rally', machine: m.id}}, {on: !!m.rally || game.tool?.machine === m.id, title: `Finished ${m.type === 'light' ? 'jeeps' : 'vehicles'} deploy and drive there on their own`}) : ''
+		const clear = m.rally ? button('×', {type: 'rally', id: m.id}, {title: 'Remove the rally point'}) : ''
+		return `<div class="wi-chips">${gather}${clear}${button('↻ Repeat', {type: 'repeat', id: m.id, on: !m.repeat}, {on: m.repeat, title: 'Finished vehicles go back into the queue'})}</div>`
 	}
 
 	function production({me}, watching = false) {
@@ -255,7 +266,7 @@ export function createUI(root, game, {leave, endGame}) {
 				return tile(type, v.name, `${cost(vehiclePrice(me, type), me.materials < vehiclePrice(me, type))} · ${v.time} s`, {type: 'queue', id: m.id, vehicle: type}, {off: m.queue.length >= FACTORY.queueLimit, title: VEHICLE_TIPS[type]})
 			})
 			return `<section><div class="wi-title" ${attribute({ui: 'select', id: m.id})}>${icon(m.type)}<b>${def.name}<small><i class="wi-lamp ${state}"></i>${text}</small></b></div>
-				${watching ? '' : `<div class="wi-tiles">${tiles.join('')}</div>`}
+				${watching ? '' : `<div class="wi-tiles">${tiles.join('')}</div>${automation(m)}`}
 				${m.queue.length ? `<div class="wi-queue">${queueRow(m, watching)}</div>${meter(Math.round(m.work * 20) / 20)}` : ''}</section>`
 		}).join('')
 	}
@@ -372,7 +383,7 @@ export function createUI(root, game, {leave, endGame}) {
 		const {me} = game.factories().find(f => f.me.machines.includes(machine))
 		const status = machine.built < 1 ? 'under construction' : !machine.on ? 'switched off' : isWorking(me, machine) || def.storage ? 'working' : def.power && !machine.powered && (def.income ? me.materials < me.capacity : machine.queue.length) ? 'no power' : 'idle'
 		const power = def.power ? ` · uses ${def.power} power` : ''
-		return `<h3><span>${icon(machine.type, 'small')} ${def.name}</span><small>${status}</small></h3><p>${ABOUT[machine.type](def)}${power}</p>${game.watching ? '' : `<div class="wi-row">
+		return `<h3><span>${icon(machine.type, 'small')} ${def.name}</span><small>${status}</small></h3><p>${ABOUT[machine.type](def)}${power}</p>${game.watching ? '' : `${def.makes ? automation(machine) : ''}${canRally(machine.type) ? '<p>Right click on the battlefield to set the rally point</p>' : ''}<div class="wi-row">
 			${def.power ? button(machine.on ? 'Switch off' : 'Switch on', {type: 'toggle', id: machine.id}) : ''}
 			${button(`Demolish<small>+${salvage(machine)}</small>`, {type: 'demolish', id: machine.id})}</div>`}`
 	}
@@ -425,7 +436,7 @@ export function createUI(root, game, {leave, endGame}) {
 			const free = game.view.me?.free.length
 			return free ? `Place your ${free} free machine${free > 1 ? 's' : ''} in the factory (F) to get started` : ''
 		}
-		const text = tool.type === 'place' ? 'Click to build, R to turn, Shift to build several' : tool.type === 'flight' ? (tool.vehicle === 'recon' ? 'Click the area to reveal' : 'Click the area to bomb. Aim ahead of moving targets') : TOOL_HINTS[tool.order]
+		const text = tool.type === 'rally' ? 'Click where finished vehicles should gather, Shift+click to set it for every factory' : tool.type === 'place' ? 'Click to build, R to turn, Shift to build several' : tool.type === 'flight' ? (tool.vehicle === 'recon' ? 'Click the area to reveal' : 'Click the area to bomb. Aim ahead of moving targets') : TOOL_HINTS[tool.order]
 		return `${text} · Esc to cancel`
 	}
 

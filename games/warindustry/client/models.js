@@ -141,6 +141,12 @@ const BUILD = {
 			box(g, 0x1c1f20, 1.9, 0.1, 0.1, x, 0.3, 2.3)
 		}
 	},
+	// Marks a rally point
+	flag(g, colour) {
+		tube(g, 0x55594f, 0.7, 0.9, 0.3, 0, 0.15, 0)
+		tube(g, 0xe8eae2, 0.13, 0.13, 6, 0, 3, 0)
+		box(g, colour, 2.8, 1.6, 0.12, 1.45, 5.1, 0)
+	},
 	hq(g, colour) {
 		box(g, 0x777b72, 11, 0.6, 11, 0, 0.3, 0)
 		box(g, 0x9a9d92, 7.5, 3.4, 7.5, 0, 2.2, 0)
@@ -304,6 +310,41 @@ export function machineModel(type, w, d, flipped = false) {
 		group.userData.logo.rotation.z = Math.PI
 	}
 	return group
+}
+
+// How big vehicles are on a roof
+const ON_ROOF = {jeep: 1.5, truck: 1.3, tank: 1.2, artillery: 1.1, recon: 0.95, bomber: 0.75}
+// Finished a little early, so the whole vehicle can be seen before it leaves
+const COMPLETE = 0.94
+
+// The vehicle a factory of w by d metres is making. show(progress) lowers its parts into place one after the other
+export function assembly(type, mine, w, d) {
+	const group = new THREE.Group()
+	const flies = type === 'recon' || type === 'bomber'
+	// Vehicles point along the longer side of the roof, planes have their wings there
+	group.rotation.y = w >= d !== flies ? Math.PI / 2 : 0
+	const [across, along] = flies ? [9, 5.2] : [3.8, 5.6]
+	box(group, 0xf2c230, across, 0.1, along, 0, 0.05, 0)
+	box(group, 0x33383a, across - 0.3, 0.1, along - 0.3, 0, 0.1, 0)
+	const vehicle = model(type, mine).group
+	vehicle.scale.setScalar(ON_ROOF[type])
+	vehicle.position.y = flies ? 0.7 : 0.15
+	group.add(vehicle)
+	const pieces = []
+	vehicle.traverse(o => o.isMesh && pieces.push({mesh: o, y: o.position.y}))
+	return {
+		group,
+		show(progress) {
+			pieces.forEach(({mesh, y}, i) => {
+				const k = Math.min(1, progress / COMPLETE * pieces.length - i)
+				mesh.visible = k > 0
+				if (mesh.visible) {
+					mesh.position.y = y + (1 - k) ** 2 * 3
+					mesh.scale.setScalar(Math.min(1, 0.2 + k * 5))
+				}
+			})
+		}
+	}
 }
 
 // Replaces every material, for wrecks, ghosts and landmarks

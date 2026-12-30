@@ -41,7 +41,7 @@ export function mount(el, {state, players, spectators, selfId, send, leave, endG
 		},
 		names,
 		selection: new Set(),
-		// What the next click does, or null: {type: 'order' | 'place' | 'flight', ...}
+		// What the next click does, or null: {type: 'order' | 'place' | 'flight' | 'rally', ...}
 		tool: null,
 		// Trucks that leave once it's decided what to build: {site, ids}
 		waiting: null,
