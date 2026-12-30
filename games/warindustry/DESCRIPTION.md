@@ -132,9 +132,11 @@ Players control individual units or groups through commands rather than direct s
 - Wreckage eventually despawns.
 
 ### Bombers
-- The player picks an area, even inside the fog of war. The plane crosses it once and spreads its bombs over it.
+- The player picks an area, even inside the fog of war. The plane flies one wide loop: out in a curve, once across the area while it spreads its bombs, and back around the other side.
+- The area is revealed from the first bomb until a moment after the last, forests included, to show what was hit.
 - Several hits are needed to destroy a tank, so a tight group suffers far more than a single tank.
 - The flight takes time: moving tanks are only hit by aiming ahead of them, and spreading out is the best defence.
+- Turrets shoot bombers down. The pilot flies in from the side with fewer turrets that the player can see at the start.
 - Bombs do very little damage to the HQ and to forward positions, and don't clear forests. That stays the artillery's job.
 
 ### Repairs
@@ -155,12 +157,13 @@ Each player has independent visibility.
 - Units provide vision around themselves.
 - Radar towers provide additional vision.
 - Recon planes temporarily reveal a designated area.
+- Bombers show the bombed area for a few seconds.
 
 ### Forest concealment
 - Forests conceal vehicles even when the forest itself is visible.
 - Enemy vehicles inside forests are only detected at extremely close range.
 - Radar cannot reveal vehicles hidden inside forests.
-- Only very close-range detection and recon planes can reveal forest-hidden vehicles.
+- Only very close-range detection and planes can reveal forest-hidden vehicles.
 
 ### After the match
 - The fog is lifted for everyone, so all can see how things stood at the end. Players may look into both factories.
@@ -223,7 +226,7 @@ Supply trucks transport resources from the main factory to forward positions.
 
 ### Supply truck behaviour
 - Supply trucks transport resources from the main base to forward positions.
-- Players designate where trucks should deliver resources.
+- Players designate where trucks should deliver resources: a new truck from the base, or the nearest one that isn't delivering already.
 - Supply trucks can be attacked and destroyed by enemy units.
 - A truck is considered used and despawns after successfully completing its objective of delivering a load of resources.
 
@@ -245,6 +248,7 @@ Forward positions are predefined locations on the battlefield.
 - Supply trucks deliver resources to the selected forward position.
 - Construction only begins once all required resources have been delivered.
 - Construction takes approximately 30 seconds after all resources arrive.
+- An unfinished position shows one bar for its construction and one for its health. The opponent only sees its health.
 - Example: A radio station requires a certain amount of resources. The player must deliver all required resources using supply trucks. Once everything has arrived, construction begins and takes approximately 30 seconds.
 
 ### Forward position structures
@@ -252,6 +256,7 @@ Forward positions are predefined locations on the battlefield.
 **Turret emplacement**
 - Medium vision radius.
 - Automatically attacks enemies within its range.
+- Shoots down every enemy plane that comes within its range. Planes come first, and one hit is enough. The plane crashes, explodes and leaves a wreck, but doesn't damage anything.
 - Provides defensive protection for the surrounding area.
 
 **Radio station**
@@ -336,6 +341,7 @@ The game should maintain consistent gameplay and combat outcomes for both player
 - A lone player chooses an opponent before the match starts: an easy, medium or hard computer, or practice against an empty base.
 - The match waits until the choice is made. A rematch asks again.
 - The computer follows the same rules as a player: no extra materials, and only what its own side can see.
+- The player may choose that nothing costs them materials, just for fun. Power, building times and the computer's own costs stay as they are.
 - Difficulties differ in how fast the computer decides, how it grows its economy, and when and how strongly it attacks.
 
 ---
@@ -396,7 +402,8 @@ Materials come from two sources: resource extractors inside the factory, and for
 Players can construct multiple extractors to increase their income, but the rising price makes each one a worse investment than the last.
 
 ### Forward position income
-- Every finished structure on a forward position earns the same amount, whatever its type.
+- A finished structure on a forward position earns by its price: +0.5 per second for every 100 materials.
+- The position in the centre of the map always earns 1 per second more than the same structure elsewhere.
 - Needs no power and no factory space.
 - Earns nothing while it is waiting for supplies or under construction.
 - Stops when the structure is destroyed.

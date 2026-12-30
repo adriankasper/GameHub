@@ -2,10 +2,11 @@
 import {HQ, RULES, STRUCTURES, UNFINISHED, VEHICLES} from '../data.js'
 import {engage, pickTarget, reach} from './combat.js'
 import {tell} from './events.js'
+import {shootPlanes} from './flights.js'
 
 export function createSite(spot, index) {
 	return {
-		id: `s${index}`, x: spot.x, z: spot.z, owner: null, kind: null, status: 'empty', delivered: 0, progress: 0, hp: 0,
+		id: `s${index}`, x: spot.x, z: spot.z, centre: !spot.x && !spot.z, owner: null, kind: null, status: 'empty', delivered: 0, progress: 0, hp: 0,
 		reload: 0, aim: 0, target: null, seen: [false, false], found: [false, false]
 	}
 }
@@ -14,7 +15,7 @@ export function createSite(spot, index) {
 export const plannedKind = (state, player, site) => site.owner === player ? site.kind : state.players[player].plans[site.id]
 
 // Unfinished positions can only be repaired up to what they have so far
-const fullHealth = site => STRUCTURES[site.kind].hp * (site.status === 'active' ? 1 : UNFINISHED.hp)
+export const fullHealth = site => STRUCTURES[site.kind].hp * (site.status === 'active' ? 1 : UNFINISHED.hp)
 
 // A truck reached its position. The first load claims it, later ones finish or repair it
 export function deliver(state, truck) {
@@ -78,7 +79,7 @@ export function stepBuildings(state, dt) {
 				site.hp += def.hp * (1 - UNFINISHED.hp)
 				tell(state, site.owner, {type: 'text', tone: 'good', text: `${def.name} is operational`, x: site.x, z: site.z})
 			}
-		} else if (site.status === 'active' && def.weapon) {
+		} else if (site.status === 'active' && def.weapon && !shootPlanes(state, site, def.weapon, dt)) {
 			guard(state, site, def.weapon, dt)
 		}
 	}

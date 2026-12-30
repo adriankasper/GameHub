@@ -3,6 +3,7 @@
 import {AI, FACTORY, HQ, HQ_X, MACHINES, STRUCTURES, VEHICLES} from '../data.js'
 import {cellAt} from './grid.js'
 import {gap} from './combat.js'
+import {bomberTime} from './flights.js'
 import {capacity, fits, price} from './factory.js'
 
 // How near an enemy has to come before the army answers
@@ -217,19 +218,21 @@ function scout(state, player, ai, level, act) {
 // Bombs the most valuable group in sight, aiming ahead of it if it moves
 function bomb(state, player, ai, level, enemies, act) {
 	const plane = state.players[player].ready.find(r => r.type === 'bomber')
-	const {radius, speed} = VEHICLES.bomber.flight
+	const {radius} = VEHICLES.bomber.flight
+	// Any position the enemy holds may have a turret, and those shoot planes down
+	const guarded = at => state.sites.some(s => ai.enemySites.includes(s.id) && gap(s, at) < STRUCTURES.turret.weapon.range + radius)
 	const armour = enemies.filter(e => VEHICLES[e.type].armored || e.type === 'artillery')
 	let best = null
 	for (const e of plane ? armour : []) {
 		const group = armour.filter(o => gap(o, e) < radius)
-		if (worth(group) >= level.bombWorth && (!best || worth(group) > worth(best))) {
+		if (worth(group) >= level.bombWorth && !guarded(middle(group)) && (!best || worth(group) > worth(best))) {
 			best = group
 		}
 	}
 	if (best) {
 		const at = middle(best)
 		const before = best.map(e => ai.spotted[e.id]).filter(Boolean)
-		const time = gap(at, state.hqs[player]) / speed / level.think
+		const time = bomberTime(state.hqs[player], at) / level.think
 		const old = before.length === best.length ? middle(before) : at
 		act({type: 'deploy', id: plane.id, x: at.x + (at.x - old.x) * time, z: at.z + (at.z - old.z) * time})
 	}

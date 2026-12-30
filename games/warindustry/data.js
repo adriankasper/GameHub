@@ -14,7 +14,10 @@ export const RULES = {
 	engageExtra: 12, // how far beyond weapon range Attack goes after an enemy
 	defendLeash: 12, // how far Defend strays from its post
 	deliverRange: 8,
-	positionIncome: 1, // materials per second for each finished forward position, needs no power
+	// Materials per second for a finished forward position, for every 100 its building costs. Needs no power
+	positionIncome: 0.5,
+	centreBonus: 1, // what the position in the middle of the map earns on top
+	altitude: 16, // of planes
 	startUnits: ['jeep', 'jeep'],
 	// Near the HQ or a depot vehicles are repaired: this share of their health per second, once nobody hit them for a while
 	repair: {range: 14, share: 0.03, delay: 6}
@@ -42,7 +45,9 @@ export const VEHICLES = {
 	recon: {name: 'Recon plane', cost: 60, time: 20, flight: {speed: 40, vision: 45, time: 30}},
 	// Made for tanks standing close together. vsBuilding keeps it from replacing artillery
 	bomber: {
-		name: 'Bomber', cost: 180, time: 35, flight: {speed: 45, radius: 12, bombs: 10},
+		name: 'Bomber', cost: 180, time: 35,
+		// turn: how tightly it curves. look: what it sees of its target, and for how long after the last bomb is dropped
+		flight: {speed: 55, turn: 45, radius: 12, bombs: 10, look: {radius: 18, time: 3}},
 		bomb: {damage: 115, splash: 6, clears: 0, fall: 0.9, vsBuilding: 0.1}
 	}
 }
@@ -56,7 +61,8 @@ export const HQ = {
 export const STRUCTURES = {
 	turret: {
 		name: 'Turret', cost: 200, time: 30, hp: 400, vision: 28, radius: 3,
-		weapon: {range: 24, damage: 25, reload: 1, aim: 3}
+		// antiAir: how fast it turns to planes. One hit brings them down
+		weapon: {range: 24, damage: 25, reload: 1, aim: 3, antiAir: 12}
 	},
 	radio: {name: 'Radio station', cost: 100, time: 30, hp: 250, vision: 75, radius: 3},
 	depot: {name: 'Vehicle depot', cost: 200, time: 30, hp: 350, vision: 12, radius: 3}

@@ -1,15 +1,16 @@
 // The whole match. Runs on the host only; players see it through view.js
 import {AI, HQ, HQ_X, MACHINES, RULES, VEHICLES, STRUCTURES} from '../data.js'
-import {CELLS, DEPTH, WIDTH, cellAt, cellX, cellZ, clamp} from './grid.js'
+import {CELLS, cellAt, cellX, cellZ, inside} from './grid.js'
 import {generateMap} from './map.js'
 import {nearestFree} from './path.js'
 import {updateVision} from './vision.js'
-import {findEnemy, makeId, stepShells} from './combat.js'
+import {findEnemy, stepShells} from './combat.js'
+import {launch, stepFlights} from './flights.js'
 import {createUnit, formation, giveOrder, stepUnits} from './units.js'
 import {createSite, plannedKind, stepBuildings, stepRepairs} from './sites.js'
 import {tell} from './events.js'
 import {createAI, think} from './ai.js'
-import {cancel, createFactory, demolish, enqueue, place, stepFactory, toggle} from './factory.js'
+import {cancel, createFactory, demolish, enqueue, loadPrice, place, stepFactory, toggle} from './factory.js'
 
 const STEP = 0.1
 
@@ -56,59 +57,6 @@ function spawn(state, owner, type, at, ahead, aside) {
 	unit.cargo = VEHICLES[type].cargo ?? 0
 	state.units.push(unit)
 	return unit
-}
-
-// A bomber crosses the target area in a straight line and spreads its bombs over it
-function bombRun(state, f, dt) {
-	const {flight, bomb} = VEHICLES.bomber
-	const {speed, radius, bombs} = flight
-	const [ahead, aside] = [Math.sin(f.rot), Math.cos(f.rot)]
-	f.t += speed * dt
-	f.x += ahead * speed * dt
-	f.z += aside * speed * dt
-	while (f.dropped < bombs && f.t >= (f.dropped + 0.5) * 2 * radius / bombs) {
-		const along = (f.dropped + 0.5) * 2 * radius / bombs - radius
-		const across = (Math.random() * 2 - 1) * Math.sqrt(radius ** 2 - along ** 2)
-		const spot = inside(f.tx + ahead * along + aside * across, f.tz + aside * along - ahead * across)
-		state.shells.push({id: makeId(), type: 'bomber', owner: f.owner, by: f.id, x: f.x, z: f.z, tx: spot.x, tz: spot.z, t: 0, time: bomb.fall})
-		f.dropped++
-	}
-	if (f.t >= 2 * radius) {
-		f.phase = 'back'
-	}
-}
-
-function stepFlights(state, dt) {
-	const {time} = VEHICLES.recon.flight
-	for (const f of state.flights) {
-		const {speed, radius} = VEHICLES[f.type].flight
-		if (f.phase === 'bomb') {
-			bombRun(state, f, dt)
-			continue
-		}
-		if (f.phase === 'over') {
-			f.t += dt
-			// Circles above the area while it is revealed
-			f.rot += dt * 1.6
-			f.x = f.tx - Math.cos(f.rot) * 10
-			f.z = f.tz + Math.sin(f.rot) * 10
-			if (f.t >= time) {
-				f.phase = 'back'
-			}
-			continue
-		}
-		const home = state.hqs[f.owner]
-		const goal = f.phase === 'out' ? {x: f.tx, z: f.tz} : home
-		const d = Math.hypot(goal.x - f.x, goal.z - f.z)
-		f.rot = Math.atan2(goal.x - f.x, goal.z - f.z)
-		if (d < (f.phase === 'out' && radius || 10)) {
-			f.phase = f.phase === 'back' ? 'done' : f.type === 'bomber' ? 'bomb' : 'over'
-			continue
-		}
-		f.x += Math.sin(f.rot) * speed * dt
-		f.z += Math.cos(f.rot) * speed * dt
-	}
-	state.flights = state.flights.filter(f => f.phase !== 'done')
 }
 
 export function tick(state, dt, players) {
@@ -200,18 +148,17 @@ const ACTIONS = {
 		const {cargo, flight} = VEHICLES[type]
 		if (flight) {
 			if (isPoint(x, z)) {
-				const hq = state.hqs[player]
-				state.flights.push({id: makeId(), type, owner: player, x: hq.x, z: hq.z, rot: 0, phase: 'out', t: 0, dropped: 0, tx: inside(x, z).x, tz: inside(x, z).z})
+				launch(state, player, type, x, z)
 				me.ready.splice(index, 1)
 			}
 			return
 		}
 		const depot = state.sites.find(s => s.id === point && s.owner === player && s.kind === 'depot' && s.status === 'active')
-		if (state.units.filter(u => u.owner === player).length >= RULES.unitCap || me.materials < (cargo ?? 0) || cargo && site && !supplyGoal(state, player, site)) {
+		if (state.units.filter(u => u.owner === player).length >= RULES.unitCap || me.materials < loadPrice(me, type) || cargo && site && !supplyGoal(state, player, site)) {
 			return
 		}
 		me.ready.splice(index, 1)
-		me.materials -= cargo ?? 0
+		me.materials -= loadPrice(me, type)
 		// Trucks load at the main factory, so they always start from the base
 		const from = cargo || !depot ? state.hqs[player] : depot
 		const unit = spawn(state, player, type, from, from === depot ? 8 : 14, Math.random() * 16 - 8)
@@ -233,7 +180,6 @@ function supplyGoal(state, player, id) {
 
 const own = (state, player, ids) => Array.isArray(ids) ? state.units.filter(u => u.owner === player && ids.includes(u.id)) : []
 const isPoint = (x, z) => Number.isFinite(x) && Number.isFinite(z)
-const inside = (x, z) => ({x: clamp(x, 1 - WIDTH / 2, WIDTH / 2 - 1), z: clamp(z, 1 - DEPTH / 2, DEPTH / 2 - 1)})
 
 export function onAction(state, playerId, action) {
 	const player = state.ids.indexOf(playerId)
@@ -252,6 +198,8 @@ export function onAction(state, playerId, action) {
 		if (action.type === 'opponent' && (action.level === null || Object.hasOwn(AI, action.level))) {
 			state.choosing = false
 			state.ai = action.level && createAI(action.level)
+			// Only for the player, the computer still pays for everything
+			state.players[player].noCost = action.noCost === true
 		}
 	} else if (state.winner === null && Object.hasOwn(ACTIONS, action.type)) {
 		ACTIONS[action.type](state, player, action)

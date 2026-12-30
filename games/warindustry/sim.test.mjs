@@ -6,7 +6,7 @@ import {createUnit} from './sim/units.js'
 import {isWorking} from './sim/factory.js'
 import {createAI, think} from './sim/ai.js'
 import {updateVision} from './sim/vision.js'
-import {CELLS, FIELD, FOREST, LAKE, cellAt} from './sim/grid.js'
+import {CELLS, FIELD, FOREST, LAKE, angleTo, cellAt} from './sim/grid.js'
 import {AI, HQ, MACHINES, RULES, STRUCTURES, VEHICLES} from './data.js'
 
 const PLAYERS = [{id: 'a'}, {id: 'b'}]
@@ -114,7 +114,7 @@ test('recon planes see into forests, radio stations do not', () => {
 	const state = setup()
 	const tank = add(state, 'tank', 1, 20, 0)
 	Object.assign(state.sites[0], {x: 0, z: 0, owner: 0, kind: 'radio', status: 'active', hp: 250})
-	state.flights.push({id: 'f', type: 'recon', owner: 0, x: 20, z: 0, tx: 20, tz: 0, rot: 0, phase: 'over', t: 0})
+	state.flights.push({id: 'f', type: 'recon', owner: 0, x: 20, z: 0, tx: 20, tz: 0, rot: 0, phase: 'over', t: 0, fall: null})
 	updateVision(state)
 	assert.ok(tank.seen[0])
 	state.terrain.fill(FOREST)
@@ -419,7 +419,7 @@ test('each further extractor costs more, and demolishing pays back its whole pri
 	assert.equal(me.materials, 450 - cost)
 })
 
-test('finished forward positions earn materials without power', () => {
+test('finished forward positions earn by their price, without power', () => {
 	const state = setup()
 	const [me, foe] = state.players
 	me.machines = []
@@ -429,9 +429,15 @@ test('finished forward positions earn materials without power', () => {
 	assert.equal(me.materials, 300, 'not while it is being built')
 	site.status = 'active'
 	run(state, 10)
-	assert.ok(Math.abs(me.materials - 300 - 10 * RULES.positionIncome) < 0.01)
+	assert.ok(Math.abs(me.materials - 300 - 10) < 0.01)
 	assert.equal(foe.materials, 300)
-	assert.equal(view(state, 'a').me.income, RULES.positionIncome)
+	const centre = state.sites.find(s => s.centre)
+	assert.deepEqual([centre.x, centre.z, state.sites.filter(s => s.centre).length], [0, 0, 1])
+	for (const [place, kind, income] of [[site, 'turret', 1], [site, 'depot', 1], [site, 'radio', 0.5], [centre, 'radio', 1.5], [centre, 'turret', 2]]) {
+		site.owner = centre.owner = null
+		Object.assign(place, {owner: 0, kind, status: 'active'})
+		assert.equal(view(state, 'a').me.income, income)
+	}
 	// Never past the storage limit, but a refund that went over it isn't lost
 	me.materials = 499.99
 	run(state, 1)
@@ -530,10 +536,37 @@ test('a lone player picks the opponent before the match starts', () => {
 	assert.deepEqual([state.round, state.choosing, state.ai], [1, true, null])
 })
 
+test('a lone player can play without any costs, the computer still pays', () => {
+	const state = createState(['a'], 1)
+	act(state, 'a', {type: 'opponent', level: 'medium', noCost: true})
+	assert.deepEqual(state.players.map(p => p.noCost), [true, false])
+	const me = state.players[0]
+	placeFree(state, 'a')
+	me.materials = 0
+	act(state, 'a', {type: 'build', machine: 'heavy', x: 0, y: 3, turned: false})
+	act(state, 'a', {type: 'build', machine: 'generator', x: 9, y: 0, turned: false})
+	const [heavy, generator] = me.machines.slice(3)
+	assert.ok(heavy.built < 1 && generator.built < 1, 'building still takes time')
+	me.machines = me.machines.filter(m => m.type !== 'extractor')
+	run(state, 26, [PLAYERS[0]])
+	act(state, 'a', {type: 'queue', id: heavy.id, vehicle: 'tank'})
+	act(state, 'a', {type: 'queue', id: me.machines[1].id, vehicle: 'truck'})
+	run(state, 26, [PLAYERS[0]])
+	assert.deepEqual(me.ready.map(r => r.type).sort(), ['tank', 'truck'])
+	act(state, 'a', {type: 'deploy', id: me.ready.find(r => r.type === 'truck').id, point: 'base'})
+	act(state, 'a', {type: 'queue', id: heavy.id, vehicle: 'tank'})
+	run(state, 1, [PLAYERS[0]])
+	act(state, 'a', {type: 'cancel', id: heavy.id, item: heavy.queue[0].id})
+	act(state, 'a', {type: 'demolish', id: heavy.id})
+	assert.ok(state.units.some(u => u.owner === 0 && u.type === 'truck'))
+	assert.equal(me.materials, 0, 'and nothing is paid back')
+	assert.ok(view(state, 'a').me.noCost && state.players[1].machines.some(m => m.cost))
+})
+
 test('two players never get a computer opponent', () => {
 	const state = createState(['a', 'b'], 1)
-	act(state, 'a', {type: 'opponent', level: 'hard'})
-	assert.deepEqual([state.choosing, state.ai], [false, null])
+	act(state, 'a', {type: 'opponent', level: 'hard', noCost: true})
+	assert.deepEqual([state.choosing, state.ai, state.players[0].noCost], [false, null, false])
 })
 
 test('practice leaves the enemy base empty', () => {
@@ -610,6 +643,95 @@ test('bombers hurt groups of tanks, but not buildings', () => {
 	const site = Object.assign(state.sites[5], {x: 0, z: 0, owner: 1, kind: 'turret', status: 'active', hp: 400})
 	assert.ok(bombing(state, [site]) < 100)
 	assert.ok(bombing(state, [state.hqs[1]]) < 200)
+})
+
+test('bombers fly a smooth loop through their target and back home', () => {
+	for (const [x, z] of [[190, 100], [0, -60], [-170, 30], [-198, 0]]) {
+		const state = setup()
+		const hq = state.hqs[0]
+		state.players[0].ready.push({id: 'b', type: 'bomber'})
+		act(state, 'a', {type: 'deploy', id: 'b', x, z})
+		const path = []
+		while (state.flights.length || !path.length) {
+			run(state, 0.1)
+			path.push(...state.flights.map(f => ({...f})))
+			assert.ok(path.length < 400)
+		}
+		assert.ok(path.some(f => near(f, x, z, 5)) && path.filter(f => f.dropped === 5).every(f => near(f, x, z, 8)), 'bombs fall above the target')
+		assert.ok(near(path[0], hq.x, hq.z, 8))
+		assert.ok(near(path.at(-1), hq.x, hq.z, 8))
+		for (let i = 1; i < path.length; i++) {
+			assert.ok(Math.abs(angleTo(path[i - 1].rot, path[i].rot)) < 0.2, 'no sudden turns')
+			const moved = Math.atan2(path[i].x - path[i - 1].x, path[i].z - path[i - 1].z)
+			assert.ok(Math.abs(angleTo(moved, path[i].rot)) < 0.2, 'it flies where it points')
+		}
+	}
+})
+
+test('turrets shoot down planes that cross their range', () => {
+	for (const type of ['bomber', 'recon']) {
+		// Straight above, near the edge, unfinished, and out of range
+		for (const [z, status, hit] of [[0, 'active', true], [18, 'active', true], [0, 'building', false], [60, 'active', false]]) {
+			const state = setup()
+			const turret = Object.assign(state.sites[1], {x: 0, z, owner: 1, kind: 'turret', status, hp: 400, reload: 1})
+			const tank = add(state, 'tank', 1, 0, 0)
+			state.players[0].ready.push({id: 'p', type})
+			act(state, 'a', {type: 'deploy', id: 'p', x: 0, z: 0})
+			// Unfinished ones would be done on the way
+			const steps = 120
+			let lowest = 16
+			for (let i = 0; i < steps; i++) {
+				turret.progress = 0
+				run(state, 0.1)
+				lowest = Math.min(lowest, ...view(state, 'a').flights.map(f => f.y))
+			}
+			assert.equal(state.players[0].stats.lost[type] ?? 0, hit ? 1 : 0, `${type} ${z} ${status}`)
+			assert.equal(state.wrecks.some(w => w.type === type), hit)
+			assert.equal(lowest < 8, hit)
+			assert.equal(state.players[1].stats.destroyed, hit ? 1 : 0)
+			if (hit) {
+				assert.equal(state.flights.length, 0)
+				assert.ok(type === 'recon' || tank.hp > 0)
+			}
+		}
+	}
+})
+
+test('bombers approach away from turrets the player can see', () => {
+	for (const z of [58, -58]) {
+		for (let i = 0; i < 6; i++) {
+			const state = setup()
+			Object.assign(state.sites[1], {x: -100, z, owner: 1, kind: 'turret', status: 'active', hp: 400})
+			add(state, 'jeep', 0, -100, z * 0.65).silent = true
+			run(state, 0.1)
+			state.players[0].ready.push({id: 'b', type: 'bomber'})
+			act(state, 'a', {type: 'deploy', id: 'b', x: 0, z: 0})
+			const start = state.flights[0]
+			run(state, 2)
+			assert.ok(Math.sign(start.z) === -Math.sign(z))
+		}
+	}
+})
+
+test('a bomber shows its target only for a moment', () => {
+	const state = setup()
+	const tank = add(state, 'tank', 1, 0, 14)
+	state.terrain.fill(FOREST)
+	state.players[0].ready.push({id: 'b', type: 'bomber'})
+	act(state, 'a', {type: 'deploy', id: 'b', x: 0, z: 0})
+	let seen = 0
+	let landed = 0
+	for (let i = 0; i < 300; i++) {
+		tank.hp = 300
+		run(state, 0.1)
+		assert.ok(!tank.seen[0] || state.flights[0].dropped, 'nothing is shown before the first bomb')
+		seen += tank.seen[0] ? 0.1 : 0
+		landed = state.shells.length ? seen : landed
+		const {sight} = view(state, 'a').flights[0] ?? {}
+		assert.equal(!!sight, tank.seen[0])
+	}
+	assert.ok(seen > landed + 1.5 && seen < 5, `${seen}`)
+	assert.equal(state.flights.length, 0)
 })
 
 test('a truck repairs a damaged position, and is kept if nothing is damaged', () => {

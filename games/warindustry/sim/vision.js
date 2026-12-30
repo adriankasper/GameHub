@@ -2,6 +2,12 @@
 import {RULES, VEHICLES, HQ, STRUCTURES, UNFINISHED} from '../data.js'
 import {FOREST, cellAt, eachCellNear} from './grid.js'
 
+// How far a plane sees around its target right now
+export function planeSight(flight) {
+	const def = VEHICLES[flight.type].flight
+	return flight.type === 'bomber' ? flight.look > 0 ? def.look.radius : 0 : flight.phase === 'over' && flight.fall === null ? def.vision : 0
+}
+
 // Everything that gives a player vision. touch is how near a forest-hidden vehicle has to be
 export function viewers(state, player) {
 	const list = []
@@ -20,10 +26,10 @@ export function viewers(state, player) {
 		}
 	}
 	for (const flight of state.flights) {
-		if (flight.owner === player && flight.phase === 'over') {
+		const sight = flight.owner === player && planeSight(flight)
+		if (sight) {
 			// From above, forests hide nothing
-			const {vision} = VEHICLES.recon.flight
-			list.push({x: flight.tx, z: flight.tz, r: vision, touch: vision})
+			list.push({x: flight.tx, z: flight.tz, r: sight, touch: sight})
 		}
 	}
 	return list

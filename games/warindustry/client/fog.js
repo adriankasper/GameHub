@@ -37,8 +37,8 @@ export function createFog(canvas) {
 				}
 			}
 			for (const f of view.flights) {
-				if (f.over) {
-					light(f.tx, f.tz, VEHICLES.recon.flight.vision)
+				if (f.sight) {
+					light(f.tx, f.tz, f.sight)
 				}
 			}
 		},

@@ -1,5 +1,5 @@
 // One player's factory: machines, power, materials and production. The enemy can't touch any of it
-import {FACTORY, MACHINES, RULES, VEHICLES} from '../data.js'
+import {FACTORY, MACHINES, RULES, STRUCTURES, VEHICLES} from '../data.js'
 import {count, makeId} from './combat.js'
 import {tell} from './events.js'
 
@@ -8,6 +8,7 @@ const created = (type, x, y, turned = false) => ({id: makeId(), type, x, y, turn
 export function createFactory() {
 	return {
 		materials: FACTORY.materials,
+		noCost: false, // for fun against the computer: nothing costs materials
 		supply: 0,
 		usage: 0,
 		ready: [], // finished vehicles waiting to be deployed
@@ -39,8 +40,12 @@ export const capacity = me =>
 // Free machines don't make the next one more expensive
 export function price(me, type) {
 	const {cost, costStep = 0} = MACHINES[type]
-	return me.free.includes(type) ? 0 : cost + costStep * me.machines.filter(m => m.type === type && m.cost).length
+	return me.noCost || me.free.includes(type) ? 0 : cost + costStep * me.machines.filter(m => m.type === type && m.cost).length
 }
+
+export const vehiclePrice = (me, type) => me.noCost ? 0 : VEHICLES[type].cost
+// What a truck takes along from storage
+export const loadPrice = (me, type) => me.noCost ? 0 : VEHICLES[type].cargo ?? 0
 
 export function place(me, type, x, y, turned) {
 	const machine = {...created(type, x, y, turned), cost: price(me, type)}
@@ -48,7 +53,7 @@ export function place(me, type, x, y, turned) {
 		return
 	}
 	me.materials -= machine.cost
-	if (!machine.cost) {
+	if (me.free.includes(type)) {
 		me.free.splice(me.free.indexOf(type), 1)
 		machine.built = 1
 	}
@@ -56,12 +61,16 @@ export function place(me, type, x, y, turned) {
 }
 
 // Unused work is paid back
-const refund = machine => machine.paid ? VEHICLES[machine.queue[0].type].cost * (1 - machine.work) : 0
+const refund = (me, machine) => machine.paid ? vehiclePrice(me, machine.queue[0].type) * (1 - machine.work) : 0
 
 // Depends on what was really paid, so a free machine gives nothing back
 export const salvage = machine => Math.floor(machine.cost * FACTORY.demolishRefund)
 
-const positionIncome = (state, player) => state.sites.filter(s => s.owner === player && s.status === 'active').length * RULES.positionIncome
+// Expensive buildings earn more, and everything earns more in the middle of the map
+export const siteIncome = (kind, centre) => STRUCTURES[kind].cost / 100 * RULES.positionIncome + (centre ? RULES.centreBonus : 0)
+
+const positionIncome = (state, player) =>
+	state.sites.reduce((sum, s) => sum + (s.owner === player && s.status === 'active' ? siteIncome(s.kind, s.centre) : 0), 0)
 
 // Materials per second right now
 export const income = (state, player) =>
@@ -70,7 +79,7 @@ export const income = (state, player) =>
 export function demolish(me, id) {
 	const machine = me.machines.find(m => m.id === id)
 	if (machine) {
-		me.materials += refund(machine) + salvage(machine)
+		me.materials += refund(me, machine) + salvage(machine)
 		me.machines.splice(me.machines.indexOf(machine), 1)
 	}
 }
@@ -96,7 +105,7 @@ export function cancel(me, id, item) {
 		return
 	}
 	if (index === 0) {
-		me.materials += refund(machine)
+		me.materials += refund(me, machine)
 		machine.paid = false
 		machine.work = 0
 	}
@@ -114,7 +123,7 @@ function wantsPower(me, machine) {
 // Whoever has waited longest is served first. Otherwise cheap jeeps would eat up what a tank is saving for
 function reservedBefore(me, machine) {
 	const others = me.machines.filter(m => m !== machine && m.powered && m.waiting && m.queue.length && (!machine.waiting || m.waiting < machine.waiting))
-	return others.reduce((sum, m) => sum + VEHICLES[m.queue[0].type].cost, 0)
+	return others.reduce((sum, m) => sum + vehiclePrice(me, m.queue[0].type), 0)
 }
 
 // A refund may go over the limit, but nothing is earned until it is spent
@@ -158,13 +167,13 @@ export function stepFactory(state, player, dt) {
 		}
 		const {type} = m.queue[0]
 		const vehicle = VEHICLES[type]
-		if (!m.paid && me.materials < vehicle.cost + reservedBefore(me, m)) {
+		if (!m.paid && me.materials < vehiclePrice(me, type) + reservedBefore(me, m)) {
 			m.waiting ||= state.time
 			continue
 		}
 		m.waiting = 0
 		if (!m.paid) {
-			me.materials -= vehicle.cost
+			me.materials -= vehiclePrice(me, type)
 			m.paid = true
 		}
 		m.work += dt / vehicle.time

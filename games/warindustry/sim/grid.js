@@ -12,6 +12,8 @@ export const DEPTH = rows * cell
 export const CELLS = cols * rows
 
 export const clamp = (value, low, high) => Math.max(low, Math.min(high, value))
+// The nearest point that is still on the map
+export const inside = (x, z) => ({x: clamp(x, 1 - WIDTH / 2, WIDTH / 2 - 1), z: clamp(z, 1 - DEPTH / 2, DEPTH / 2 - 1)})
 export const cellAt = (x, z) =>
 	clamp(Math.floor((z + DEPTH / 2) / cell), 0, rows - 1) * cols + clamp(Math.floor((x + WIDTH / 2) / cell), 0, cols - 1)
 export const cellX = i => (i % cols + 0.5) * cell - WIDTH / 2

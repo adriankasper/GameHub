@@ -1,7 +1,8 @@
 // Turns the latest view into moving models, health bars and effects
 import {FACTORY, HQ, RULES, STRUCTURES, VEHICLES} from '../data.js'
-import {angleTo} from '../sim/grid.js'
+import {angleTo, clamp} from '../sim/grid.js'
 import {footprint, isWorking} from '../sim/factory.js'
+import {fullHealth} from '../sim/sites.js'
 import {THREE, factoryToWorld} from './scene.js'
 import {createSmoke} from './smoke.js'
 import {ENEMY, LAMPS, MINE, machineModel, model, tint} from './models.js'
@@ -10,6 +11,9 @@ const ORDER_COLOURS = {move: 0x7ee08a, attack: 0xff6b5e, focus: 0xff6b5e, bombar
 // With more vehicles selected, only the artillery still shows its range
 const MOST_RANGES = 4
 const REPAIR = 0x6fdc7c
+const BUILDING = 0xf2c230
+// The middle position earns more, so it stands out while it's free
+const CENTRE = 0xffd94a
 const SIZES = {hq: HQ.radius + 1, site: 4}
 
 export function createActors({scene, camera}, side) {
@@ -81,7 +85,8 @@ export function createActors({scene, camera}, side) {
 	scene.add(area)
 
 	// Bars and rings are drawn over trees, so units in a forest can still be found by their owner
-	function addMarks(actor, size, mine) {
+	// two: a second bar under the first, for construction
+	function addMarks(actor, size, mine, two) {
 		const ring = new THREE.Mesh(new THREE.RingGeometry(size, size + 0.3, 32), paint(mine ? 0xffffff : 0xff6b5e))
 		ring.rotation.x = -Math.PI / 2
 		ring.position.y = 0.15
@@ -90,26 +95,32 @@ export function createActors({scene, camera}, side) {
 		const bar = new THREE.Group()
 		bar.position.y = actor.height
 		bar.quaternion.copy(camera.quaternion)
-		const back = new THREE.Mesh(barShape, paint(0x101410, 0.8))
-		const fill = new THREE.Mesh(barShape, paint(mine ? 0x6fdc7c : 0xff6b5e))
 		const width = Math.max(2.6, size * 1.1)
-		back.scale.set(width + 0.2, 0.6, 1)
-		fill.scale.set(width, 0.36, 1)
-		back.renderOrder = 7
-		fill.renderOrder = 8
-		bar.add(back, fill)
+		const addBar = (colour, y) => {
+			const back = new THREE.Mesh(barShape, paint(0x101410, 0.8))
+			const fill = new THREE.Mesh(barShape, paint(colour))
+			back.scale.set(width + 0.2, 0.6, 1)
+			fill.scale.set(width, 0.36, 1)
+			back.position.y = fill.position.y = y
+			back.renderOrder = 7
+			fill.renderOrder = 8
+			bar.add(back, fill)
+			return fill
+		}
+		const fill = addBar(mine ? 0x6fdc7c : 0xff6b5e, 0)
+		const second = two ? addBar(BUILDING, -0.75) : null
 		actor.root.add(ring, bar)
-		Object.assign(actor, {ring, bar, fill, width})
+		Object.assign(actor, {ring, bar, fill, second, width})
 	}
 
-	function addActor(key, look, {mine, size, height, marks = true}) {
+	function addActor(key, look, {mine, size, height, two, marks = true}) {
 		const {group, turret} = model(look, mine)
 		const root = new THREE.Group()
 		root.add(group)
 		scene.add(root)
 		const actor = {root, body: group, turret, look, height: height ?? 3.4, fresh: true, goal: {x: 0, z: 0, y: 0, rot: 0, aim: 0}}
 		if (marks) {
-			addMarks(actor, size, mine)
+			addMarks(actor, size, mine, two)
 		}
 		actors.set(key, actor)
 		return actor
@@ -120,7 +131,7 @@ export function createActors({scene, camera}, side) {
 		scene.remove(actor.root)
 		// Shared shapes stay, marks belong to one actor
 		actor.ring?.geometry.dispose()
-		for (const m of [actor.ring, actor.fill, actor.bar?.children[0], actor.line]) {
+		for (const m of [actor.ring, ...actor.bar?.children ?? [], actor.line]) {
 			m?.material.dispose()
 		}
 		if (actor.line) {
@@ -130,10 +141,14 @@ export function createActors({scene, camera}, side) {
 		actors.delete(key)
 	}
 
+	function fillBar(actor, fill, share) {
+		fill.scale.x = Math.max(0.01, actor.width * share)
+		fill.position.x = (share - 1) * actor.width / 2
+	}
+
 	function setBar(actor, share, always) {
 		actor.bar.visible = always || share < 0.995
-		actor.fill.scale.x = Math.max(0.01, actor.width * share)
-		actor.fill.position.x = (share - 1) * actor.width / 2
+		fillBar(actor, actor.fill, share)
 	}
 
 	// Get the actor for a key, replaced when it should look different
@@ -203,11 +218,16 @@ export function createActors({scene, camera}, side) {
 		for (const s of view.sites) {
 			const look = s.side === 'unknown' || !s.kind ? 'pad' : s.status === 'active' ? s.kind : 'works'
 			const mine = s.side === 'mine'
-			const actor = ensure(s.id, look, {mine, size: SIZES.site, height: 6}, alive)
+			// How far the enemy is with building isn't known
+			const progress = look === 'works' ? s.progress : undefined
+			const actor = ensure(s.id, look, {mine, size: SIZES.site, height: 6, two: progress !== undefined}, alive)
 			Object.assign(actor.goal, {x: s.x, z: s.z, rot: 0, aim: s.aim ?? 0})
-			setBar(actor, s.kind ? s.hp / STRUCTURES[s.kind].hp : 1, false)
+			setBar(actor, s.kind ? s.hp / fullHealth(s) : 1, look === 'works')
+			if (actor.second) {
+				fillBar(actor, actor.second, progress ?? 0)
+			}
 			actor.ring.visible = true
-			actor.ring.material.color.set(mine ? MINE : s.side === 'enemy' ? ENEMY : s.side === 'neutral' ? 0xffffff : 0x9aa294)
+			actor.ring.material.color.set(mine ? MINE : s.side === 'enemy' ? ENEMY : s.centre ? CENTRE : s.side === 'neutral' ? 0xffffff : 0x9aa294)
 			actor.ring.material.opacity = selection.has(s.id) ? 1 : 0.45
 			const def = STRUCTURES[look]
 			showRanges(actor, !selection.has(s.id) || !def ? [] :
@@ -225,7 +245,13 @@ export function createActors({scene, camera}, side) {
 		}
 		for (const f of view.flights) {
 			const actor = ensure(f.id, f.type, {mine: f.owner === home, marks: false}, alive)
-			Object.assign(actor.goal, {x: f.x, z: f.z, y: 16, rot: f.rot})
+			if (!actor.plane) {
+				// Turned first, then the nose goes down, then it leans
+				actor.plane = true
+				actor.body.rotation.order = 'YXZ'
+			}
+			actor.falling = f.falling
+			Object.assign(actor.goal, {x: f.x, z: f.z, y: f.y, rot: f.rot})
 		}
 		for (const w of view.wrecks) {
 			const key = `w${w.id}`
@@ -262,7 +288,7 @@ export function createActors({scene, camera}, side) {
 			}
 			// An idle machine has nothing to show
 			setBar(actor, m.built < 1 ? m.built : m.work || 1, false)
-			actor.fill.material.color.set(m.built < 1 ? 0xf2c230 : 0x6fdc7c)
+			actor.fill.material.color.set(m.built < 1 ? BUILDING : 0x6fdc7c)
 			actor.ring.visible = selection.has(m.id) || !m.on
 			actor.ring.material.color.set(m.on ? 0xffffff : 0xff6b5e)
 		}
@@ -289,9 +315,10 @@ export function createActors({scene, camera}, side) {
 				ball.material.color.setRGB(1, 0.7 - k * 0.45, 0.28 * (1 - k))
 			})
 		} else if (event.type === 'shot') {
-			const {from, to, heavy} = event
+			// Shots at planes go up
+			const {from, to, heavy, high = 1.2} = event
 			if (from && to) {
-				const line = new THREE.Line(new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(from[0], 1.7, from[1]), new THREE.Vector3(to[0], 1.2, to[1])]),
+				const line = new THREE.Line(new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(from[0], 1.7, from[1]), new THREE.Vector3(to[0], high, to[1])]),
 					new THREE.LineBasicMaterial({color: heavy ? 0xffd98a : 0xfff3b8, transparent: true, depthTest: false}))
 				line.renderOrder = 9
 				addEffect(line, heavy ? 0.16 : 0.08, k => line.material.opacity = 1 - k)
@@ -299,7 +326,7 @@ export function createActors({scene, camera}, side) {
 			for (const [at, size] of [[from, heavy ? 0.9 : 0.45], [to, heavy ? 1.1 : 0.4]]) {
 				if (at) {
 					const spark = new THREE.Mesh(flash, new THREE.MeshBasicMaterial({color: 0xffe08a, transparent: true}))
-					spark.position.set(at[0], 1.5, at[1])
+					spark.position.set(at[0], at === to && high > 1.5 ? high : 1.5, at[1])
 					addEffect(spark, 0.14, k => spark.scale.setScalar(size * (1 - k * 0.6)))
 				}
 			}
@@ -323,6 +350,16 @@ export function createActors({scene, camera}, side) {
 				spot.wait = 0.3 + Math.random() * 0.2
 				smoke.puff(root.position.x + body.position.x + spot.x, spot.y, root.position.z + spot.z, spot.size, spot.shade)
 			}
+		}
+	}
+
+	// Black smoke behind a plane that was hit
+	function trail(actor, dt) {
+		actor.puffIn = (actor.puffIn ?? 0) - dt
+		if (actor.puffIn <= 0) {
+			actor.puffIn = 0.05
+			const {x, y, z} = actor.root.position
+			smoke.puff(x, y, z, 1.6, 0.12)
 		}
 	}
 
@@ -398,7 +435,16 @@ export function createActors({scene, camera}, side) {
 				root.position.z += (goal.z - root.position.z) * step
 				root.position.y += ((goal.y ?? 0) - root.position.y) * step
 				if (body) {
-					body.rotation.y += angleTo(body.rotation.y, goal.rot) * step
+					const turn = angleTo(body.rotation.y, goal.rot)
+					body.rotation.y += turn * step
+					if (actor.plane) {
+						// Leans into the curve
+						body.rotation.z += (clamp(turn * -5, -0.7, 0.7) + (actor.falling ? 1.2 : 0) - body.rotation.z) * Math.min(1, dt * 4)
+						body.rotation.x += ((actor.falling ? 0.7 : 0) - body.rotation.x) * Math.min(1, dt * 4)
+						if (actor.falling) {
+							trail(actor, dt)
+						}
+					}
 					if (turret) {
 						actor.aim = (actor.aim ?? goal.aim) + angleTo(actor.aim ?? goal.aim, goal.aim) * step
 						turret.rotation.y = actor.aim - body.rotation.y

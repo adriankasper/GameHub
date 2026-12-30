@@ -437,6 +437,14 @@
 	background: #ff6b5e;
 }
 
+.wi-bars {
+	display: grid;
+	grid-template-columns: auto 1fr auto;
+	align-items: center;
+	column-gap: 10px;
+	font-size: 13px;
+}
+
 .wi-map {
 	position: absolute;
 	left: 10px;
@@ -529,6 +537,24 @@
 .wi-ui .wi-opponents button {
 	padding: 10px 14px;
 	text-align: left;
+}
+
+.wi-option {
+	display: flex;
+	align-items: center;
+	gap: 12px;
+	margin-top: 14px;
+	cursor: pointer;
+}
+
+.wi-option input {
+	width: 18px;
+	height: 18px;
+	margin: 0;
+}
+
+.wi-option small {
+	display: block;
 }
 
 .wi-sounds {

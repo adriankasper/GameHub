@@ -1,8 +1,9 @@
 // What one person is allowed to know. This is all that ever leaves the host, so nothing hidden may be added to a player's view.
 // Spectators see everything
-import {MAP} from '../data.js'
+import {MAP, RULES} from '../data.js'
 import {capacity, income} from './factory.js'
-import {seesGround, viewers} from './vision.js'
+import {height} from './flights.js'
+import {planeSight, seesGround, viewers} from './vision.js'
 
 // Explored terrain is sent whole to someone new, then a few rows at a time
 const PARTS = 10
@@ -30,7 +31,7 @@ function unitView(unit, mine) {
 }
 
 function siteView(state, site, player, reveal) {
-	const base = {id: site.id, x: site.x, z: site.z, plan: state.players[player]?.plans[site.id] ?? null}
+	const base = {id: site.id, x: site.x, z: site.z, centre: site.centre, plan: state.players[player]?.plans[site.id] ?? null}
 	if (!reveal && !site.seen[player]) {
 		// It may have changed hands since it was last seen
 		return {...base, side: 'unknown'}
@@ -49,7 +50,7 @@ function shellView(shell) {
 		x: short(shell.x + (shell.tx - shell.x) * k),
 		z: short(shell.z + (shell.tz - shell.z) * k),
 		// Bombs fall from the plane, shells fly in an arc
-		y: short(shell.type === 'bomber' ? 16 * (1 - k * k) : 2 + Math.sin(k * Math.PI) * shell.time * 6)
+		y: short(shell.type === 'bomber' ? RULES.altitude * (1 - k * k) : 2 + Math.sin(k * Math.PI) * shell.time * 6)
 	}
 }
 
@@ -68,6 +69,7 @@ function factoryView(state, player) {
 	const me = state.players[player]
 	return {
 		materials: Math.floor(me.materials),
+		noCost: me.noCost,
 		capacity: capacity(me),
 		income: income(state, player),
 		supply: me.supply,
@@ -80,8 +82,8 @@ function factoryView(state, player) {
 }
 
 const flightView = (f, full) => ({
-	id: f.id, type: f.type, owner: f.owner, x: short(f.x), z: short(f.z), rot: short(f.rot),
-	...(full ? {tx: f.tx, tz: f.tz, over: f.phase === 'over'} : {})
+	id: f.id, type: f.type, owner: f.owner, x: short(f.x), z: short(f.z), y: short(height(f)), rot: short(f.rot), falling: f.fall !== null,
+	...(full ? {tx: f.tx, tz: f.tz, sight: planeSight(f)} : {})
 })
 const wreckView = ({id, type, x, z, rot}) => ({id, type, x: short(x), z: short(z), rot: short(rot)})
 
