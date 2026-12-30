@@ -228,16 +228,15 @@ const MACHINE = {
 	},
 	light(g, w, d) {
 		hall(g, w, d, 2.6, 0x3f86e8, 1)
-		// What it makes stands on the roof, so the halls can be told apart
-		sign(g, 'jeep', 0, 3, d * 0.2, 0.8)
+		logo(g, 'light', 2.85, d * 0.12, 4.2)
 	},
 	heavy(g, w, d) {
 		hall(g, w, d, 4, 0x7a4f9e, 2)
-		sign(g, 'tank', 0, 4.4, d * 0.2, 0.9)
+		logo(g, 'heavy', 4.25, d * 0.12, 6)
 	},
 	aircraft(g, w, d) {
 		hall(g, w, d, 3, 0x3aa17e, 1)
-		sign(g, 'recon', 0, 3.9, d * 0.08, 0.6)
+		logo(g, 'aircraft', 3.25, d * 0.08, 4.8)
 	}
 }
 
@@ -251,13 +250,42 @@ function hall(g, w, d, h, colour, chimneys) {
 	lamp(g, w / 2 - 0.6, h + 0.2, d / 2 - 0.6)
 }
 
-function sign(g, type, x, y, z, size) {
-	const copy = new THREE.Group()
-	BUILD[type](copy, 0xe8eae2)
-	copy.position.set(x, y, z)
-	copy.rotation.y = Math.PI / 2
-	copy.scale.setScalar(size)
-	g.add(copy)
+// Flat signs painted on the roofs, one unit wide: outlines, then circles as [x, y, radius]
+const LOGOS = {
+	light: {
+		outlines: [[[-0.5, -0.12], [0.5, -0.12], [0.5, 0.06], [0.24, 0.1], [0.1, 0.28], [-0.24, 0.28], [-0.32, 0.08], [-0.5, 0.06]]],
+		circles: [[-0.27, -0.15, 0.13], [0.27, -0.15, 0.13]]
+	},
+	heavy: {
+		outlines: [
+			[[-0.42, -0.25], [0.3, -0.25], [0.42, -0.12], [0.36, 0], [-0.46, 0], [-0.5, -0.12]],
+			[[-0.24, 0.03], [0.16, 0.03], [0.12, 0.22], [-0.18, 0.22]],
+			[[0.15, 0.1], [0.5, 0.1], [0.5, 0.17], [0.13, 0.17]]
+		],
+		circles: []
+	},
+	aircraft: {
+		outlines: [[
+			[0, 0.5], [0.07, 0.38], [0.07, 0.16], [0.5, -0.06], [0.5, -0.17], [0.07, -0.06], [0.05, -0.32], [0.18, -0.42], [0.18, -0.5],
+			[0, -0.45], [-0.18, -0.5], [-0.18, -0.42], [-0.05, -0.32], [-0.07, -0.06], [-0.5, -0.17], [-0.5, -0.06], [-0.07, 0.16], [-0.07, 0.38]
+		]],
+		circles: []
+	}
+}
+
+function logo(g, type, y, z, size) {
+	if (!shapes.has(`logo ${type}`)) {
+		const {outlines, circles} = LOGOS[type]
+		shapes.set(`logo ${type}`, new THREE.ShapeGeometry([
+			...outlines.map(points => new THREE.Shape(points.map(p => new THREE.Vector2(...p)))),
+			...circles.map(([x, y, r]) => new THREE.Shape().absarc(x, y, r, 0, Math.PI * 2))
+		]))
+	}
+	const sign = part(g, shapes.get(`logo ${type}`), 0xf4f6ee, 0, y, z)
+	sign.castShadow = false
+	sign.rotation.x = -Math.PI / 2
+	sign.scale.setScalar(size)
+	g.userData.logo = sign
 }
 
 // Returns {group, turret}
@@ -266,11 +294,15 @@ export function model(type, mine) {
 	return {group, turret: BUILD[type](group, mine ? MINE : ENEMY) ?? null}
 }
 
-// userData tells what moves, smokes and glows while it works
-export function machineModel(type, w, d) {
+// userData tells what moves, smokes and glows while it works.
+// flipped: seen from the other side, so the logo has to be turned around
+export function machineModel(type, w, d, flipped = false) {
 	const group = new THREE.Group()
 	Object.assign(group.userData, {spins: [], pumps: [], smoke: [], lamp: null})
 	MACHINE[type](group, w - 0.4, d - 0.4)
+	if (flipped && group.userData.logo) {
+		group.userData.logo.rotation.z = Math.PI
+	}
 	return group
 }
 

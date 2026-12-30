@@ -68,7 +68,7 @@ export const FACTORY = {
 	cols: 12, rows: 8, cell: 3,
 	materials: 300,
 	storage: 500,
-	demolishRefund: 0.5,
+	demolishRefund: 1,
 	queueLimit: 8,
 	// Free and finished at once, the player picks the spots
 	start: ['generator', 'extractor', 'light']

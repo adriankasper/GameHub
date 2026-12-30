@@ -391,7 +391,7 @@ Materials come from two sources: resource extractors inside the factory, and for
 - Additional extractors increase material income.
 - Has a construction cost and takes time to build.
 - Each further extractor costs more than the last. The free starting extractor does not count.
-- Demolishing a bought extractor refunds part of the price paid for it and makes the next one cheaper again.
+- Demolishing a bought machine refunds the whole price paid for it. For an extractor this also makes the next one cheaper again.
 
 Players can construct multiple extractors to increase their income, but the rising price makes each one a worse investment than the last.
 

@@ -244,7 +244,7 @@ export function createActors({scene, camera}, side) {
 			alive.add(m.id)
 			if (!actors.has(m.id)) {
 				// Grid columns run along z, rows along x
-				const body = machineModel(m.type, h * FACTORY.cell, w * FACTORY.cell)
+				const body = machineModel(m.type, h * FACTORY.cell, w * FACTORY.cell, side === 1)
 				const root = new THREE.Group()
 				root.add(body)
 				scene.add(root)
@@ -368,7 +368,7 @@ export function createActors({scene, camera}, side) {
 				}
 				ghostKey = key
 				const size = machine && footprint(machine)
-				ghost = machine ? machineModel(machine.type, size.h * FACTORY.cell, size.w * FACTORY.cell) : null
+				ghost = machine ? machineModel(machine.type, size.h * FACTORY.cell, size.w * FACTORY.cell, side === 1) : null
 				if (ghost) {
 					scene.add(ghost)
 				}

@@ -404,7 +404,7 @@ test('uneven timers never leave rows of land out', () => {
 	}
 })
 
-test('each further extractor costs more, and demolishing pays back half of its own price', () => {
+test('each further extractor costs more, and demolishing pays back its whole price', () => {
 	const state = setup()
 	const me = state.players[0]
 	me.materials = 450
@@ -416,7 +416,7 @@ test('each further extractor costs more, and demolishing pays back half of its o
 	act(state, 'a', {type: 'build', machine: 'extractor', x: 6, y: 4, turned: false})
 	assert.equal(me.machines.length, 5, 'the third one is too expensive now')
 	act(state, 'a', {type: 'demolish', id: me.machines.at(-1).id})
-	assert.equal(me.materials, 450 - 2 * cost - costStep + Math.floor((cost + costStep) / 2))
+	assert.equal(me.materials, 450 - cost)
 })
 
 test('finished forward positions earn materials without power', () => {
