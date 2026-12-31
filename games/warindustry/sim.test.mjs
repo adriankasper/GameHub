@@ -220,7 +220,8 @@ test('artillery bombards fog, clears forest and reports nothing', () => {
 test('power runs out for the newest machine first', () => {
 	const state = setup()
 	const me = state.players[0]
-	me.materials = 450
+	const {cost, costStep} = MACHINES.extractor
+	me.materials = 2 * cost + costStep + 75
 	act(state, 'a', {type: 'build', machine: 'extractor', x: 0, y: 4, turned: false})
 	act(state, 'a', {type: 'build', machine: 'extractor', x: 3, y: 4, turned: false})
 	act(state, 'a', {type: 'build', machine: 'extractor', x: 3, y: 5, turned: false})
@@ -407,16 +408,17 @@ test('uneven timers never leave rows of land out', () => {
 test('each further extractor costs more, and demolishing pays back its whole price', () => {
 	const state = setup()
 	const me = state.players[0]
-	me.materials = 450
 	const {cost, costStep} = MACHINES.extractor
+	const start = 2 * cost + costStep + 75
+	me.materials = start
 	act(state, 'a', {type: 'build', machine: 'extractor', x: 0, y: 4, turned: false})
-	assert.equal(me.materials, 450 - cost, 'the free one does not count')
+	assert.equal(me.materials, start - cost, 'the free one does not count')
 	act(state, 'a', {type: 'build', machine: 'extractor', x: 3, y: 4, turned: false})
-	assert.equal(me.materials, 450 - 2 * cost - costStep)
+	assert.equal(me.materials, 75)
 	act(state, 'a', {type: 'build', machine: 'extractor', x: 6, y: 4, turned: false})
 	assert.equal(me.machines.length, 5, 'the third one is too expensive now')
 	act(state, 'a', {type: 'demolish', id: me.machines.at(-1).id})
-	assert.equal(me.materials, 450 - cost)
+	assert.equal(me.materials, start - cost)
 })
 
 test('finished forward positions earn by their price, without power', () => {
@@ -614,6 +616,66 @@ test('the computer does not react to what it cannot see', () => {
 	assert.ok(!listen())
 })
 
+// A computer player with a finished aircraft factory, thinking once
+function computer(level = 'hard') {
+	const state = setup()
+	const ai = createAI(level)
+	const sent = []
+	const decide = () => {
+		ai.next = 0
+		sent.length = 0
+		think(state, 0, ai, action => {
+			sent.push(action)
+			act(state, 'a', action)
+		})
+		return sent
+	}
+	return {state, ai, me: state.players[0], decide}
+}
+
+test('the computer sends recon planes, but not across positions it knows', () => {
+	const {state, ai, me, decide} = computer()
+	Object.assign(state.sites[0], {x: -80, z: 0, owner: 1, kind: 'turret', status: 'active', hp: 400, seen: [true, false]})
+	me.ready.push({id: 'r', type: 'recon'})
+	decide()
+	assert.equal(me.ready.length, 0)
+	const {tx} = state.flights[0]
+	assert.ok(tx < -80 - STRUCTURES.turret.weapon.range && tx > -80 - VEHICLES.recon.flight.vision, 'sees it from a safe distance')
+	me.ready.push({id: 'r2', type: 'recon'})
+	decide()
+	assert.equal(me.ready.length, 1, 'waits between flights')
+	assert.deepEqual(JSON.parse(JSON.stringify(ai)), ai)
+})
+
+test('the computer\'s artillery shells known buildings from afar', () => {
+	const {state, ai, decide} = computer()
+	Object.assign(state.sites[0], {x: 0, z: 0, owner: 1, kind: 'turret', status: 'active', hp: 400})
+	ai.enemySites = [state.sites[0].id]
+	const gun = add(state, 'artillery', 0, -60, 0)
+	const tank = add(state, 'tank', 0, -60, 10)
+	ai.squad = [gun.id, tank.id]
+	decide()
+	assert.deepEqual([gun.order.type, tank.order.type], ['bombard', 'attack'])
+	assert.ok(!decide().some(a => a.order === 'bombard'), 'without starting over each time')
+})
+
+test('the computer gives its factories a rally point and swaps jeeps for tanks in a full army', () => {
+	const {state, me, decide} = computer()
+	act(state, 'a', {type: 'build', machine: 'generator', x: 0, y: 3, turned: false})
+	me.materials = 400
+	act(state, 'a', {type: 'build', machine: 'heavy', x: 3, y: 3, turned: false})
+	run(state, MACHINES.heavy.time + 1)
+	const jeep = add(state, 'jeep', 0, -150, 30)
+	for (let i = 1; i < AI.hard.army; i++) {
+		add(state, 'tank', 0, -150 + i % 6 * 5, Math.floor(i / 6) * 5)
+	}
+	me.materials = 500
+	decide()
+	assert.ok(me.machines.filter(m => MACHINES[m.type].makes).every(m => m.rally))
+	assert.ok(jeep.fuse !== null)
+	assert.ok(state.units.every(u => u === jeep || u.fuse === null))
+})
+
 test('nothing about the computer\'s plans is sent to the player', () => {
 	const state = alone('hard', 100)
 	const text = JSON.stringify(view(state, 'a'))
@@ -691,7 +753,8 @@ test('turrets shoot down planes that cross their range', () => {
 			assert.equal(state.players[1].stats.destroyed, hit ? 1 : 0)
 			if (hit) {
 				assert.equal(state.flights.length, 0)
-				assert.ok(type === 'recon' || tank.hp > 0)
+				// Near the edge of the range the first bombs may already be on their way
+				assert.ok(type === 'recon' || z || tank.hp > 0)
 			}
 		}
 	}
@@ -852,29 +915,67 @@ test('vehicles drive to the rally point of their factory on their own', () => {
 	assert.deepEqual(JSON.parse(JSON.stringify(state)), state)
 })
 
-test('a repeating factory keeps making its queue until the army is full', () => {
+test('a full army does not stop production, only a full stock does', () => {
 	const state = setup()
 	const me = state.players[0]
 	me.noCost = true
 	const light = me.machines.find(m => m.type === 'light')
+	const waiting = type => me.ready.filter(r => r.type === type).length
 	act(state, 'a', {type: 'repeat', id: light.id, on: true})
 	act(state, 'a', {type: 'queue', id: light.id, vehicle: 'jeep'})
-	act(state, 'a', {type: 'queue', id: light.id, vehicle: 'truck'})
-	run(state, 2 * (VEHICLES.jeep.time + VEHICLES.truck.time) + 1)
-	assert.deepEqual(me.ready.map(r => r.type), ['jeep', 'truck', 'jeep', 'truck'])
-	assert.equal(light.queue.length, 2)
-	while (state.units.length + me.ready.length < RULES.unitCap) {
+	while (state.units.length < RULES.unitCap) {
 		add(state, 'jeep', 0, -100, 60)
 	}
+	run(state, VEHICLES.jeep.time * VEHICLES.jeep.stock + 1)
+	assert.equal(waiting('jeep'), VEHICLES.jeep.stock)
 	run(state, 20)
-	assert.equal(state.units.length + me.ready.length, RULES.unitCap + 1, 'what was begun is finished')
+	assert.equal(waiting('jeep'), VEHICLES.jeep.stock)
 	assert.ok(light.paused && !isWorking(me, light))
-	state.units.splice(0, 2)
+	// Others in the queue are made meanwhile
+	act(state, 'a', {type: 'queue', id: light.id, vehicle: 'truck'})
 	run(state, 1)
-	assert.ok(!light.paused)
+	assert.ok(!light.paused && light.queue[0].type === 'truck')
+	run(state, VEHICLES.truck.time * VEHICLES.truck.stock + 20)
+	assert.deepEqual([waiting('jeep'), waiting('truck'), light.queue.length], [VEHICLES.jeep.stock, VEHICLES.truck.stock, 2])
+	assert.ok(light.paused, 'nothing left with room')
+	me.ready.splice(me.ready.findIndex(r => r.type === 'jeep'), 1)
+	run(state, 1)
+	assert.ok(!light.paused && light.queue[0].type === 'jeep', 'goes on as soon as there is room')
 	act(state, 'a', {type: 'repeat', id: light.id, on: false})
 	run(state, 30)
-	assert.equal(light.queue.length, 0)
+	assert.deepEqual([waiting('jeep'), light.queue.map(q => q.type)], [VEHICLES.jeep.stock, ['truck']], 'without repeat as well')
+})
+
+test('two factories do not go over a stock limit together', () => {
+	const state = setup()
+	const me = state.players[0]
+	me.noCost = true
+	act(state, 'a', {type: 'build', machine: 'light', x: 0, y: 3, turned: false})
+	run(state, MACHINES.light.time + 1)
+	for (const light of me.machines.filter(m => m.type === 'light')) {
+		act(state, 'a', {type: 'repeat', id: light.id, on: true})
+		act(state, 'a', {type: 'queue', id: light.id, vehicle: 'jeep'})
+	}
+	run(state, 100)
+	assert.equal(me.ready.length, VEHICLES.jeep.stock)
+})
+
+test('vehicles can blow themselves up, one after another and without harm to others', () => {
+	const state = setup()
+	const mine = [0, 1, 2].map(i => add(state, 'tank', 0, -100 + i * 5, 0))
+	const foe = add(state, 'truck', 1, -95, 4)
+	mine.forEach(u => u.silent = true)
+	act(state, 'b', {type: 'destruct', ids: mine.map(u => u.id)})
+	run(state, 3)
+	assert.equal(state.units.length, 4, 'only their owner can do that')
+	act(state, 'a', {type: 'destruct', ids: [mine[0].id, mine[1].id, foe.id]})
+	run(state, 0.4)
+	assert.equal(state.units.length, 3)
+	run(state, 3)
+	assert.deepEqual(state.units, [mine[2], foe])
+	assert.deepEqual([foe.hp, state.wrecks.length], [VEHICLES.truck.hp, 2])
+	assert.deepEqual([state.players[0].stats.lost, state.players[1].stats.destroyed], [{tank: 2}, 0])
+	assert.deepEqual(JSON.parse(JSON.stringify(state)), state)
 })
 
 test('machines only count as working while they do something', () => {

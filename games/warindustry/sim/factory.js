@@ -5,7 +5,8 @@ import {tell} from './events.js'
 
 const created = (type, x, y, turned = false) => ({
 	id: makeId(), type, x, y, turned, built: 0, on: true, powered: false, queue: [], work: 0, paid: false, waiting: 0,
-	// rally: where finished vehicles drive on their own. repeat: what is finished is queued again. paused: repeating with a full army
+	// rally: where finished vehicles drive on their own. repeat: what is finished is queued again.
+	// paused: as many as allowed of everything in the queue are waiting to be deployed
 	rally: null, repeat: false, paused: false
 })
 
@@ -134,6 +135,23 @@ export function cancel(me, id, item) {
 	machine.queue.splice(index, 1)
 }
 
+// Those being made count as well, or two factories would go over the limit together
+const hasRoom = (me, type) =>
+	me.ready.filter(r => r.type === type).length + me.machines.filter(m => m.paid && m.queue[0].type === type).length < VEHICLES[type].stock
+
+// Skips what there is no room for, so a full stock of jeeps doesn't hold up the trucks behind them
+function chooseNext(me, m) {
+	if (m.paid || !m.queue.length) {
+		m.paused = false
+		return
+	}
+	const next = m.queue.findIndex(q => hasRoom(me, q.type))
+	m.paused = next < 0
+	if (next > 0) {
+		m.queue.unshift(...m.queue.splice(next, 1))
+	}
+}
+
 function wantsPower(me, machine) {
 	const def = MACHINES[machine.type]
 	if (machine.built < 1 || !machine.on || !def.power || machine.paused) {
@@ -170,16 +188,12 @@ export function stepFactory(state, player, dt) {
 	}
 	me.supply = me.machines.reduce((sum, m) => sum + (m.built >= 1 ? MACHINES[m.type].supply ?? 0 : 0), 0)
 	me.usage = 0
-	// Repeating stops at a full army, or it would eat up all materials for vehicles nobody can use
-	const full = me.ready.length + state.units.filter(u => u.owner === player).length >= RULES.unitCap
-	for (const m of me.machines) {
-		m.paused = full && m.repeat && !m.paid && m.queue.length > 0
-	}
 	earn(me, positionIncome(state, player) * dt)
 	let left = me.supply
 	// Oldest first, so when power runs out it's the newest machines that stop
 	for (const m of me.machines) {
 		const def = MACHINES[m.type]
+		chooseNext(me, m)
 		const wants = wantsPower(me, m)
 		m.powered = wants && def.power <= left
 		me.usage += wants ? def.power : 0

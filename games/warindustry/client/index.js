@@ -45,6 +45,8 @@ export function mount(el, {state, players, spectators, selfId, send, leave, endG
 		tool: null,
 		// Trucks that leave once it's decided what to build: {site, ids}
 		waiting: null,
+		// Whether self-destruct was pressed once and waits to be confirmed
+		arming: false,
 		// Where finished vehicles are deployed
 		point: 'base',
 		act: action => spectator || send({round: game.view.round, ...action}),
@@ -71,6 +73,7 @@ export function mount(el, {state, players, spectators, selfId, send, leave, endG
 	// Which side a spectator jumps to next
 	let turn = 1
 	let sinceMap = 1
+	let armed = {at: 0, timer: 0}
 	let last = performance.now()
 	let frame = 0
 
@@ -86,6 +89,7 @@ export function mount(el, {state, players, spectators, selfId, send, leave, endG
 		},
 		setTool(tool) {
 			game.tool = tool
+			game.arming = false
 			ui.update()
 		},
 		setPoint(id) {
@@ -101,6 +105,18 @@ export function mount(el, {state, players, spectators, selfId, send, leave, endG
 			const ids = units.map(u => u.id)
 			if (name === 'stop') {
 				game.act({type: 'order', ids, order: 'stop'})
+			} else if (name === 'destruct') {
+				// It can't be undone, so it takes a second press. A quick double click could be an accident
+				if (!game.arming) {
+					game.setTool(null)
+					game.arming = true
+					clearTimeout(armed.timer)
+					armed = {at: performance.now(), timer: setTimeout(() => game.setTool(game.tool), 4000)}
+					ui.update()
+				} else if (performance.now() - armed.at > 400) {
+					game.act({type: 'destruct', ids})
+					game.setTool(null)
+				}
 			} else if (name === 'mode') {
 				game.act({type: 'mode', ids, silent: !units.every(u => u.silent)})
 			} else if (name !== 'bombard' || units.some(u => VEHICLES[u.type].weapon?.shell)) {
@@ -149,6 +165,7 @@ export function mount(el, {state, players, spectators, selfId, send, leave, endG
 			game.point = 'base'
 			game.tool = null
 			game.waiting = null
+			game.arming = false
 			if (world.flying && !spectator) {
 				world.toggleFly()
 			}
@@ -180,6 +197,9 @@ export function mount(el, {state, players, spectators, selfId, send, leave, endG
 		game.selection.forEach(id => alive.has(id) || game.selection.delete(id))
 		if (game.point !== 'base' && !next.sites.some(s => s.id === game.point && s.side === 'mine' && s.status === 'active')) {
 			game.point = 'base'
+		}
+		if (!game.selection.size || game.watching) {
+			game.arming = false
 		}
 		if (game.tool && game.watching || game.tool?.type === 'flight' && !next.me?.ready.some(r => r.type === game.tool.vehicle) || game.tool?.type === 'order' && !game.selection.size) {
 			game.tool = null
@@ -243,6 +263,7 @@ export function mount(el, {state, players, spectators, selfId, send, leave, endG
 		},
 		destroy() {
 			cancelAnimationFrame(frame)
+			clearTimeout(armed.timer)
 			removeEventListener('resize', world.resize)
 			input.destroy()
 			actors.reset()

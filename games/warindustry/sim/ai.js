@@ -4,7 +4,7 @@ import {AI, FACTORY, HQ, HQ_X, MACHINES, STRUCTURES, VEHICLES} from '../data.js'
 import {cellAt} from './grid.js'
 import {gap} from './combat.js'
 import {bomberTime} from './flights.js'
-import {capacity, fits, price} from './factory.js'
+import {canRally, capacity, fits, price} from './factory.js'
 
 // How near an enemy has to come before the army answers
 const HOME = 75
@@ -18,6 +18,10 @@ const DAMAGED = 0.6
 const REST = [0.5, 0.95]
 // A place is given up after this many tries, or an ambush could eat scouts forever
 const TRIES = 2
+// Planes stay this far from turrets. A recon plane still sees them from there
+const KEEP_OFF = 38
+// From here artillery fires at a building instead of driving up to it
+const SHELLING = 100
 
 // Where positions can be found, for a base on the left. From near to far
 const LOOKOUTS = [
@@ -32,11 +36,14 @@ export const createAI = level => ({
 	heavies: 0, // how many were ordered, to go through the list
 	spotted: {}, // where visible enemies were at the last look, to see where they are heading
 	enemySites: [], // last known, like a person would remember them
+	turrets: [], // those of them that shoot planes down
 	tries: LOOKOUTS.map(() => 0),
 	scouts: [],
 	squad: [], // units on the offensive, the others hold the front
 	strength: 0, // of the squad when it left
-	waves: 0
+	waves: 0,
+	contact: null, // where enemies were last seen, for recon planes
+	nextFlight: 0
 })
 
 const count = (list, test) => list.filter(test).length
@@ -44,6 +51,13 @@ const worth = units => units.reduce((sum, u) => sum + VEHICLES[u.type].cost * u.
 const health = u => u.hp / VEHICLES[u.type].hp
 const due = (list, time) => list.filter(([from]) => from <= time).map(([, what]) => what)
 const nearest = (list, to) => list.reduce((best, item) => !best || gap(item, to) < gap(best, to) ? item : best, null)
+// From a point to a line between two others
+function aside(p, a, b) {
+	const [dx, dz] = [b.x - a.x, b.z - a.z]
+	const t = Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.z - a.z) * dz) / (dx * dx + dz * dz || 1)))
+	return Math.hypot(a.x + dx * t - p.x, a.z + dz * t - p.z)
+}
+
 const middle = units => ({
 	x: units.reduce((sum, u) => sum + u.x, 0) / units.length,
 	z: units.reduce((sum, u) => sum + u.z, 0) / units.length
@@ -82,7 +96,7 @@ function wantedMachine(me, plan) {
 }
 
 // The position to supply next, and what to build there
-function wantedSite(state, player, ai, plan, enemies) {
+function wantedSite(state, player, ai, level, enemies) {
 	const mine = state.sites.filter(s => s.owner === player)
 	const started = mine.find(s => s.status === 'delivering')
 	if (started) {
@@ -93,9 +107,11 @@ function wantedSite(state, player, ai, plan, enemies) {
 	if (damaged) {
 		return {site: damaged, kind: damaged.kind}
 	}
-	const kind = plan[mine.length]
+	const kind = due(level.sites, state.time)[mine.length]
 	const free = state.sites.filter(s => s.found[player] && s.owner !== player && !ai.enemySites.includes(s.id) && calm(s))
-	const site = nearest(free, state.hqs[player])
+	// The centre earns more, so it's worth a longer way
+	const far = s => gap(s, state.hqs[player]) - (s.centre ? level.centre : 0)
+	const site = free.reduce((best, s) => !best || far(s) < far(best) ? s : best, null)
 	return kind && site ? {site, kind} : null
 }
 
@@ -133,7 +149,7 @@ function manage(state, player, ai, level, enemies, danger, act) {
 		budget -= cost
 	}
 
-	const supply = wantedSite(state, player, ai, due(level.sites, state.time), enemies)
+	const supply = wantedSite(state, player, ai, level, enemies)
 	if (supply && !danger && !weak) {
 		const {site, kind} = supply
 		if (site.owner === null) {
@@ -162,8 +178,15 @@ function manage(state, player, ai, level, enemies, danger, act) {
 	}
 
 	const hangar = idle('aircraft')
-	if (hangar && !weak && count(me.ready, r => r.type === 'bomber') < level.bombers) {
-		order(hangar, 'bomber')
+	const plane = [['recon', level.recons], ['bomber', level.bombers]].find(([type, wanted]) => count(me.ready, r => r.type === type) < wanted)
+	if (hangar && !weak && plane) {
+		order(hangar, plane[0])
+	}
+	// Late in a match jeeps make room for tanks
+	const crowded = armed.length >= level.army - 2
+	const jeeps = units.filter(u => u.type === 'jeep' && u.fuse === null)
+	if (level.renews && armed.length >= level.army && jeeps.length && budget >= VEHICLES.tank.cost && me.machines.some(m => m.type === 'heavy' && m.built >= 1)) {
+		act({type: 'destruct', ids: [jeeps[0].id]})
 	}
 	if (armed.length < level.army) {
 		for (const heavy of me.machines.filter(m => m.type === 'heavy' && m.built >= 1 && !m.queue.length)) {
@@ -175,15 +198,17 @@ function manage(state, player, ai, level, enemies, danger, act) {
 			}
 		}
 		const light = idle('light')
-		if (light && !light.queue.length && count(units, u => u.type === 'jeep') < level.jeeps) {
+		if (light && !light.queue.length && !(level.renews && crowded) && jeeps.length < level.jeeps) {
 			order(light, 'jeep')
 		}
 	}
 
-	const depot = nearest(state.sites.filter(s => s.owner === player && s.kind === 'depot' && s.status === 'active'), state.hqs[1 - player])
-	for (const {id} of me.ready.filter(r => VEHICLES[r.type].weapon)) {
-		// A depot under fire is no place to arrive one by one
-		act({type: 'deploy', id, point: depot && !danger ? depot.id : 'base'})
+	// Finished vehicles gather at the front, or at the HQ while that is under attack
+	const post = danger ? {x: state.hqs[player].x * 0.85, z: 0} : front(state, player, supply?.site)
+	for (const {id, rally} of me.machines.filter(m => canRally(m.type))) {
+		if (!rally || gap(rally, post) > SAME_PLACE) {
+			act({type: 'rally', id, ...post})
+		}
 	}
 	return supply?.site
 }
@@ -212,15 +237,56 @@ function scout(state, player, ai, level, act) {
 		ai.scouts.push({id: jeep.id, spot: spot.i})
 		act({type: 'order', ids: [jeep.id], order: 'move', x: spot.x, z: spot.z})
 	}
-	return ai.scouts.map(s => s.id)
+	const busy = ai.scouts.map(s => s.id)
+	// Scouts hold their fire, which would give them away in a forest
+	for (const silent of [true, false]) {
+		const ids = jeeps.filter(u => busy.includes(u.id) === silent && u.silent !== silent).map(u => u.id)
+		if (ids.length) {
+			act({type: 'mode', ids, silent})
+		}
+	}
+	return busy
+}
+
+// Sends a recon plane where it helps most: ahead of an attack, to land the scouts couldn't reach, or to find targets
+function survey(state, player, ai, level, enemies, act) {
+	const armed = enemies.filter(e => VEHICLES[e.type].weapon)
+	const home = state.hqs[player]
+	if (armed.length) {
+		const {x, z} = nearest(armed, home)
+		ai.contact = {x, z}
+	}
+	const {ready, known} = state.players[player]
+	const plane = ready.find(r => r.type === 'recon')
+	if (!plane || state.time < ai.nextFlight) {
+		return
+	}
+	const side = player ? -1 : 1
+	const held = state.sites.filter(s => ai.enemySites.includes(s.id))
+	const turrets = held.filter(s => ai.turrets.includes(s.id))
+	const squad = state.units.filter(u => ai.squad.includes(u.id))
+	const missed = LOOKOUTS.map(([x, z], i) => ({i, x: x * side, z: z * side})).filter(s => ai.tries[s.i] >= TRIES && !known[cellAt(s.x, s.z)])
+	const goals = [squad.length && nearest([...held, state.hqs[1 - player]], middle(squad)), missed[0], ai.contact, nearest(held, home), state.hqs[1 - player]]
+	for (const goal of goals.filter(Boolean)) {
+		// As near as it gets without crossing a turret on the way
+		for (let back = 0; back <= 60; back += 6) {
+			const k = back / gap(goal, home)
+			const at = {x: goal.x + (home.x - goal.x) * k, z: goal.z + (home.z - goal.z) * k}
+			if (turrets.every(s => aside(s, home, at) > KEEP_OFF)) {
+				act({type: 'deploy', id: plane.id, ...at})
+				ai.nextFlight = state.time + level.reconPause
+				ai.contact = null
+				return
+			}
+		}
+	}
 }
 
 // Bombs the most valuable group in sight, aiming ahead of it if it moves
 function bomb(state, player, ai, level, enemies, act) {
 	const plane = state.players[player].ready.find(r => r.type === 'bomber')
 	const {radius} = VEHICLES.bomber.flight
-	// Any position the enemy holds may have a turret, and those shoot planes down
-	const guarded = at => state.sites.some(s => ai.enemySites.includes(s.id) && gap(s, at) < STRUCTURES.turret.weapon.range + radius)
+	const guarded = at => state.sites.some(s => ai.turrets.includes(s.id) && gap(s, at) < STRUCTURES.turret.weapon.range + radius)
 	const armour = enemies.filter(e => VEHICLES[e.type].armored || e.type === 'artillery')
 	let best = null
 	for (const e of plane ? armour : []) {
@@ -293,7 +359,13 @@ function command(state, player, ai, level, supplied, threat, busy, act) {
 	if (squad.length) {
 		// Positions on the way first, they would shoot at every reinforcement
 		const targets = [enemyHq, ...state.sites.filter(s => ai.enemySites.includes(s.id))]
-		send(squad, 'attack', nearest(targets, middle(squad)), act)
+		const target = nearest(targets, middle(squad))
+		const guns = squad.filter(u => u.type === 'artillery' && gap(u, target) < SHELLING)
+		send(squad.filter(u => !guns.includes(u)), 'attack', target, act)
+		const idle = guns.filter(u => u.order?.type !== 'bombard' || gap(u.order, target) > 5)
+		if (idle.length) {
+			act({type: 'order', ids: idle.map(u => u.id), order: 'bombard', x: target.x, z: target.z})
+		}
 	}
 }
 
@@ -306,8 +378,12 @@ export function think(state, player, ai, act) {
 	const enemies = state.units.filter(u => u.owner === 1 - player && u.seen[player])
 	for (const site of state.sites.filter(s => s.seen[player])) {
 		ai.enemySites = ai.enemySites.filter(id => id !== site.id)
+		ai.turrets = ai.turrets.filter(id => id !== site.id)
 		if (site.owner === 1 - player) {
 			ai.enemySites.push(site.id)
+			if (site.kind === 'turret') {
+				ai.turrets.push(site.id)
+			}
 		}
 	}
 	const home = state.hqs[player]
@@ -315,6 +391,7 @@ export function think(state, player, ai, act) {
 	const intruders = enemies.filter(e => gap(e, home) < HOME || mine.some(s => gap(e, s) < GUARDED))
 	const danger = intruders.some(e => gap(e, home) < HOME && VEHICLES[e.type].weapon)
 	bomb(state, player, ai, level, enemies, act)
+	survey(state, player, ai, level, enemies, act)
 	const supplied = manage(state, player, ai, level, enemies, danger, act)
 	const busy = scout(state, player, ai, level, act)
 	command(state, player, ai, level, supplied, nearest(intruders, home), busy, act)

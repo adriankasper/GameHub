@@ -287,6 +287,8 @@ export function createInput(root, world, actors, game) {
 			game.command(COMMANDS[e.code])
 		} else if (e.code === 'KeyV') {
 			game.command('mode')
+		} else if (e.code === 'Delete') {
+			game.command('destruct')
 		} else if (e.code === 'KeyX') {
 			game.command('stop')
 		} else if (e.code === 'KeyF') {
@@ -296,7 +298,7 @@ export function createInput(root, world, actors, game) {
 		} else if (e.code === 'Space') {
 			game.goAlert()
 		} else if (e.code === 'Escape') {
-			if (game.tool) {
+			if (game.tool || game.arming) {
 				game.setTool(null)
 			} else {
 				game.select([], false)

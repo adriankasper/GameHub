@@ -104,7 +104,7 @@
 	font-variant-numeric: tabular-nums;
 }
 
-.wi-stats .bad {
+.wi-stats .bad, .wi-ui p.bad {
 	color: #ff8a7d;
 }
 

@@ -6,7 +6,7 @@ import {nearestFree} from './path.js'
 import {updateVision} from './vision.js'
 import {findEnemy, gap, stepShells} from './combat.js'
 import {launch, stepFlights} from './flights.js'
-import {createUnit, formation, giveOrder, stepUnits} from './units.js'
+import {createUnit, formation, giveOrder, selfDestruct, stepUnits} from './units.js'
 import {createSite, plannedKind, stepBuildings, stepRepairs} from './sites.js'
 import {tell} from './events.js'
 import {createAI, think} from './ai.js'
@@ -148,6 +148,15 @@ const ACTIONS = {
 	},
 	mode(state, player, {ids, silent}) {
 		own(state, player, ids).forEach(u => u.silent = !!silent)
+	},
+	// Makes room when the army is full. Harms nobody else, or cheap jeeps would become bombs
+	destruct(state, player, {ids}) {
+		const units = own(state, player, ids).filter(u => u.fuse === null)
+		selfDestruct(units)
+		if (units.length) {
+			const [{type}] = units
+			tell(state, player, {type: 'text', tone: 'bad', text: units.length === 1 ? `${VEHICLES[type].name} self-destructs` : `${units.length} vehicles self-destruct`})
+		}
 	},
 	build(state, player, {machine, x, y, turned}) {
 		if (Object.hasOwn(MACHINES, machine) && Number.isInteger(x) && Number.isInteger(y)) {

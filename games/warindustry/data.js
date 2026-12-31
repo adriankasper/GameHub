@@ -6,7 +6,7 @@ export const HQ_X = 200
 export const TERRAIN_SPEED = [1, 0.6, 1.4, 0] // field, forest, road, lake
 
 export const RULES = {
-	unitCap: 40,
+	unitCap: 40, // vehicles on the battlefield. Those waiting to be deployed have their own limits, see stock
 	closeDetect: 5, // the only way to spot a vehicle in a forest
 	revealTime: 3, // firing from a forest gives the position away
 	silentMemory: 5, // how long a silent unit keeps answering an attacker
@@ -23,29 +23,30 @@ export const RULES = {
 	repair: {range: 14, share: 0.03, delay: 6}
 }
 
+// stock: how many of a kind can wait to be deployed. Factories stop making more until there is room
 export const VEHICLES = {
 	jeep: {
-		name: 'Jeep', cost: 50, time: 8, hp: 60, speed: 10, turn: 4, vision: 26, radius: 1.5,
+		name: 'Jeep', cost: 50, time: 8, stock: 6, hp: 60, speed: 10, turn: 4, vision: 26, radius: 1.5,
 		weapon: {range: 14, damage: 4, reload: 0.4, aim: 6, vsArmor: 0.25, vsBuilding: 0.1}
 	},
 	truck: {
-		name: 'Supply truck', cost: 30, time: 10, hp: 90, speed: 7, turn: 2.5, vision: 14, radius: 1.7,
+		name: 'Supply truck', cost: 30, time: 10, stock: 6, hp: 90, speed: 7, turn: 2.5, vision: 14, radius: 1.7,
 		cargo: 100
 	},
 	tank: {
-		name: 'Tank', cost: 140, time: 25, hp: 300, speed: 5, turn: 1.8, vision: 20, radius: 2, armored: true,
+		name: 'Tank', cost: 140, time: 25, stock: 6, hp: 300, speed: 5, turn: 1.8, vision: 20, radius: 2, armored: true,
 		weapon: {range: 18, damage: 45, reload: 2.5, aim: 2, vsBuilding: 0.6}
 	},
 	artillery: {
-		name: 'Artillery', cost: 220, time: 40, hp: 100, speed: 3, turn: 1, vision: 10, radius: 2,
+		name: 'Artillery', cost: 220, time: 40, stock: 4, hp: 100, speed: 3, turn: 1, vision: 10, radius: 2,
 		// fixed: the whole vehicle has to stop and face the target
 		weapon: {range: 70, minRange: 12, damage: 120, reload: 8, aim: 1, fixed: true, shell: {speed: 35, scatter: 4, splash: 5, clears: 4}}
 	},
 	// Planes are gone after one flight. The recon plane is the only thing that sees into forests from afar
-	recon: {name: 'Recon plane', cost: 60, time: 20, flight: {speed: 40, vision: 45, time: 30}},
+	recon: {name: 'Recon plane', cost: 60, time: 20, stock: 3, flight: {speed: 40, vision: 45, time: 30}},
 	// Made for tanks standing close together. vsBuilding keeps it from replacing artillery
 	bomber: {
-		name: 'Bomber', cost: 180, time: 35,
+		name: 'Bomber', cost: 180, time: 35, stock: 3,
 		// turn: how tightly it curves. look: what it sees of its target, and for how long after the last bomb is dropped
 		flight: {speed: 55, turn: 45, radius: 12, bombs: 10, look: {radius: 18, time: 3}},
 		bomb: {damage: 115, splash: 6, clears: 0, fall: 0.9, vsBuilding: 0.1}
@@ -80,10 +81,11 @@ export const FACTORY = {
 	start: ['generator', 'extractor', 'light']
 }
 
-// costStep: how much more each further one costs. Without it, building only extractors first always won
+// costStep: how much more each further one costs. With 150 and 75, opening with five extractors beat everything else.
+// Now one or two with an early forward position do better, and more only pay off later
 export const MACHINES = {
 	generator: {name: 'Power generator', cost: 100, time: 10, w: 2, h: 2, supply: 10},
-	extractor: {name: 'Resource extractor', cost: 150, costStep: 75, time: 15, w: 2, h: 2, power: 3, income: 1.5},
+	extractor: {name: 'Resource extractor', cost: 200, costStep: 200, time: 15, w: 2, h: 2, power: 3, income: 1.5},
 	storage: {name: 'Storage facility', cost: 100, time: 10, w: 2, h: 2, storage: 500},
 	light: {name: 'Light vehicle factory', cost: 150, time: 15, w: 3, h: 2, power: 3, makes: ['jeep', 'truck']},
 	heavy: {name: 'Heavy vehicle factory', cost: 300, time: 25, w: 3, h: 3, power: 6, makes: ['tank', 'artillery']},
@@ -97,49 +99,58 @@ export const AI = {
 	easy: {
 		name: 'Easy', about: 'Expands slowly and attacks late, in small groups',
 		think: 4, // seconds between decisions
-		machines: [[90, 'extractor'], [270, 'heavy']],
-		sites: [[180, 'turret'], [480, 'turret']],
+		machines: [[90, 'extractor'], [270, 'heavy'], [480, 'aircraft']],
+		sites: [[180, 'turret'], [420, 'radio'], [600, 'turret'], [780, 'depot']],
+		centre: 0, // how many metres further it would go for the position in the centre
 		lookouts: 7, // how many places to search for positions
 		scouts: 1, // how many jeeps do that at once
 		jeeps: 4,
-		heavies: ['tank'], // what heavy factories make, in turn
+		heavies: ['tank', 'tank', 'tank', 'artillery'], // what heavy factories make, in turn
 		army: 8, // most armed vehicles at once
+		renews: false, // whether jeeps blow themselves up to make room for tanks once the army is that large
 		guard: 30, guardLimit: 300, // army it wants before expanding further, per minute played. The limit applies after the first attack
 		firstAttack: 540, wave: 300, waveGrowth: 100, waveLimit: 600,
 		giveUp: 0, // retreats when less than this share of an attack is left
 		repairs: false, // whether damaged vehicles rest near a workshop
-		bombers: 0, bombWorth: 0 // planes kept ready, and what a group has to be worth to be bombed
+		bombers: 1, bombWorth: 500, // planes kept ready, and what a group has to be worth to be bombed
+		recons: 1, reconPause: 180 // planes kept ready, and seconds between flights
 	},
 	medium: {
 		name: 'Medium', about: 'Takes positions and attacks regularly with tanks',
 		think: 2,
-		machines: [[0, 'extractor'], [60, 'extractor'], [120, 'heavy'], [300, 'extractor'], [420, 'heavy'], [600, 'aircraft']],
-		sites: [[60, 'turret'], [200, 'turret'], [360, 'turret']],
+		machines: [[0, 'extractor'], [150, 'extractor'], [210, 'heavy'], [360, 'aircraft'], [480, 'heavy']],
+		sites: [[60, 'turret'], [200, 'turret'], [360, 'radio'], [420, 'depot'], [600, 'turret']],
+		centre: 60,
 		lookouts: 9,
 		scouts: 2,
 		jeeps: 4,
 		heavies: ['tank', 'tank', 'tank', 'artillery'],
 		army: 20,
+		renews: true,
 		guard: 60, guardLimit: 400,
 		firstAttack: 270, wave: 550, waveGrowth: 250, waveLimit: 1800,
 		giveUp: 0.25,
 		repairs: true,
-		bombers: 1, bombWorth: 380
+		bombers: 1, bombWorth: 380,
+		recons: 1, reconPause: 100
 	},
 	hard: {
-		name: 'Hard', about: 'Builds tanks early and strikes with a large army, then takes territory',
+		name: 'Hard', about: 'Takes territory early and strikes with a large army of tanks',
 		think: 0.7,
-		machines: [[0, 'extractor'], [0, 'extractor'], [60, 'heavy'], [180, 'extractor'], [260, 'heavy'], [420, 'heavy'], [480, 'aircraft'], [540, 'extractor']],
-		sites: [[150, 'turret'], [230, 'turret'], [310, 'depot'], [400, 'turret'], [500, 'turret']],
+		machines: [[0, 'extractor'], [90, 'extractor'], [130, 'heavy'], [240, 'heavy'], [340, 'heavy'], [400, 'aircraft'], [440, 'extractor'], [660, 'extractor']],
+		sites: [[30, 'turret'], [220, 'turret'], [310, 'depot'], [360, 'radio'], [430, 'turret'], [520, 'turret']],
+		centre: 60,
 		lookouts: 13,
 		scouts: 2,
 		jeeps: 2,
 		heavies: ['tank', 'tank', 'tank', 'tank', 'tank', 'tank', 'tank', 'artillery'],
 		army: 34,
+		renews: true,
 		guard: 150, guardLimit: 500,
-		firstAttack: 200, wave: 1200, waveGrowth: 300, waveLimit: 3000,
-		giveUp: 0.35,
+		firstAttack: 200, wave: 1500, waveGrowth: 300, waveLimit: 3000,
+		giveUp: 0.25,
 		repairs: true,
-		bombers: 2, bombWorth: 300
+		bombers: 2, bombWorth: 300,
+		recons: 1, reconPause: 60
 	}
 }

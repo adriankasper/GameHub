@@ -2,7 +2,7 @@
 import {RULES, TERRAIN_SPEED, VEHICLES} from '../data.js'
 import {DEPTH, WIDTH, angleTo, cellAt, clamp} from './grid.js'
 import {findPath} from './path.js'
-import {engage, findEnemy, gap, makeId, pickTarget, reach} from './combat.js'
+import {engage, explode, findEnemy, gap, makeId, pickTarget, reach} from './combat.js'
 import {deliver} from './sites.js'
 
 // Searches are spread over steps, so ordering a big army doesn't cause a hitch
@@ -16,7 +16,8 @@ export function createUnit(type, owner, x, z) {
 	return {
 		id: makeId(), type, owner, x, z, rot, aim: rot, hp: VEHICLES[type].hp, silent: false, order: null,
 		path: null, goal: null, stuck: 0, near: FAR, reload: 0, reveal: 0, target: null, hitBy: null, hitAt: -99,
-		seen: [owner === 0, owner === 1], cargo: 0, repairing: false
+		seen: [owner === 0, owner === 1], cargo: 0, repairing: false,
+		fuse: null // seconds until it blows itself up
 	}
 }
 
@@ -208,9 +209,18 @@ export function stepUnits(state, dt) {
 		if (unit.hp > 0) {
 			act(state, unit, dt)
 		}
+		if (unit.fuse !== null && unit.hp > 0 && !unit.used && (unit.fuse -= dt) <= 0) {
+			unit.hp = 0
+			explode(state, unit)
+		}
 	}
 	state.units = state.units.filter(u => !u.used)
 	separate(state)
+}
+
+// One after another, because a whole army going up at once would be a single bang
+export function selfDestruct(units) {
+	units.forEach((unit, i) => unit.fuse ??= 0.3 + i * Math.min(0.15, 2 / units.length))
 }
 
 // Places for a group around a point, nearest first

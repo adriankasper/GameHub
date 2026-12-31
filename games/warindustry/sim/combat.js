@@ -46,20 +46,32 @@ export function pickTarget(state, shooter, weapon, extra = 0) {
 	return best
 }
 
-function destroy(state, target, by) {
+function blast(state, target) {
 	for (const player of [0, 1, SPECTATORS]) {
 		if (player === SPECTATORS || target.seen[player]) {
 			tell(state, player, {type: 'boom', x: target.x, z: target.z, size: target.type ? 3 : 7})
 		}
 	}
+}
+
+// Leaves a wreck behind. Also used by vehicles that blow themselves up
+export function explode(state, unit) {
+	blast(state, unit)
+	count(state.players[unit.owner].stats.lost, unit.type)
+	state.units.splice(state.units.indexOf(unit), 1)
+	state.wrecks.push({id: makeId(), type: unit.type, x: unit.x, z: unit.z, rot: unit.rot, left: RULES.wreckTime})
+}
+
+function destroy(state, target, by) {
 	const {stats} = state.players[by]
 	if (target.type) {
 		stats.destroyed++
-		count(state.players[target.owner].stats.lost, target.type)
-		state.units.splice(state.units.indexOf(target), 1)
-		state.wrecks.push({id: makeId(), type: target.type, x: target.x, z: target.z, rot: target.rot, left: RULES.wreckTime})
+		explode(state, target)
 		tell(state, target.owner, {type: 'text', tone: 'bad', text: `${VEHICLES[target.type].name} lost`, x: target.x, z: target.z})
-	} else if (target.kind) {
+		return
+	}
+	blast(state, target)
+	if (target.kind) {
 		const {name} = STRUCTURES[target.kind]
 		stats.razed++
 		tell(state, target.owner, {type: 'text', tone: 'bad', text: `${name} destroyed`, x: target.x, z: target.z})
