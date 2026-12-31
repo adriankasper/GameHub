@@ -1,7 +1,6 @@
 // What one person is allowed to know. This is all that ever leaves the host, so nothing hidden may be added to a player's view.
 // Spectators see everything
 import {NEUTRAL, RULES} from '../data.js'
-import {truce} from './combat.js'
 import {armyLimit, capacity, income} from './factory.js'
 import {height} from './flights.js'
 import {chooser} from './index.js'
@@ -47,12 +46,12 @@ function siteView(state, site, player, reveal) {
 	const base = {id: site.id, x: site.x, z: site.z, centre: site.centre, plan: state.players[player]?.plans[site.id] ?? null}
 	const seen = reveal || site.seen[player]
 	// Out of sight it stays as it was, whatever has happened there since
-	const {owner, kind, status, hp, aim} = seen ? site : site.memory[player]
+	const {owner, kind, status, hp, aim, shield} = seen ? site : site.memory[player]
 	const side = owner === null ? 'neutral' : owner === NEUTRAL ? 'guard' : owner === player ? 'mine' : 'enemy'
 	return {
 		...base, seen, side, owner, kind, status, hp: Math.ceil(hp), aim: short(aim),
-		// How long the turret in the centre is still safe
-		...(side === 'guard' ? {safe: Math.ceil(truce(state))} : {}),
+		// How long its shield still lasts
+		...(shield > state.time ? {safe: Math.ceil(shield - state.time)} : {}),
 		...(reveal || side === 'mine' ? {delivered: site.delivered, progress: short(site.progress)} : {})
 	}
 }

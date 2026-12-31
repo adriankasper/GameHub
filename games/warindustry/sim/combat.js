@@ -1,5 +1,5 @@
 // Aiming, firing, shells and damage
-import {CENTRE, NEUTRAL, RULES, VEHICLES, HQ, STRUCTURES} from '../data.js'
+import {NEUTRAL, RULES, VEHICLES, HQ, STRUCTURES} from '../data.js'
 import {FIELD, FOREST, angleTo, cellAt, clamp, eachCellNear} from './grid.js'
 import {remember, seesGround, viewers} from './vision.js'
 import {SPECTATORS, tell, warn} from './events.js'
@@ -18,14 +18,16 @@ export function enemiesOf(state, side) {
 	return [...state.units, ...state.sites, ...state.hqs].filter(t => t.owner !== null && t.owner !== side)
 }
 
-// Seconds until the neutral turret can be damaged
-export const truce = state => Math.max(0, CENTRE.truce - state.time)
-export const isSafe = (state, target) => target.owner === NEUTRAL && truce(state) > 0
+// Of a building on a forward position, at the start of a sentence
+export const nameOf = site => site.owner === NEUTRAL && site.centre ? `The centre ${STRUCTURES[site.kind].name.toLowerCase()}` : `${site.owner === NEUTRAL ? 'A neutral' : 'The'} ${STRUCTURES[site.kind].name.toLowerCase()}`
+
+// Only forward positions have shields
+export const isSafe = (state, target) => target.shield > state.time
 
 export const findEnemy = (state, player, id) => enemiesOf(state, player).find(t => t.id === id)
 
-// Distance to the edge, so big buildings can be hit from their outline
-export const reach = (from, target) => gap(from, target) - definition(target).radius
+// Distance to the edge, so big buildings can be hit from their outline. Never below 0, or whoever stands on one couldn't hit it
+export const reach = (from, target) => Math.max(0, gap(from, target) - definition(target).radius)
 
 export function pickTarget(state, shooter, weapon, extra = 0) {
 	let best = null
@@ -79,17 +81,19 @@ function destroy(state, target, by) {
 	}
 	blast(state, target)
 	if (target.owner === NEUTRAL) {
-		// Both hear about it, so there is a race for the free place
-		for (const player of [0, 1]) {
-			tell(state, player, {type: 'text', tone: 'good', text: `The centre turret was destroyed${player === by ? '' : ' by the enemy'}. The position is free`, x: target.x, z: target.z})
+		// Everyone who knew of it hears about it, so there is a race for the free place
+		for (const player of [0, 1].filter(p => p === by || target.memory[p].owner === NEUTRAL)) {
+			tell(state, player, {type: 'text', tone: 'good', text: `${nameOf(target)} was destroyed${player === by ? '' : ' by the enemy'}. The position is free`, x: target.x, z: target.z})
 		}
 		clearSite(target)
 	} else if (target.kind) {
 		const {name} = STRUCTURES[target.kind]
-		stats.razed++
+		if (stats) {
+			stats.razed++
+		}
 		tell(state, target.owner, {type: 'text', tone: 'bad', text: `${name} destroyed`, x: target.x, z: target.z})
 		// Artillery firing into the fog learns nothing about what it hit
-		if (target.seen[by]) {
+		if (stats && target.seen[by]) {
 			tell(state, by, {type: 'text', tone: 'good', text: `Enemy ${name.toLowerCase()} destroyed`, x: target.x, z: target.z})
 		}
 		clearSite(target)
@@ -101,10 +105,10 @@ function destroy(state, target, by) {
 
 export function clearSite(site) {
 	const {owner} = site
-	Object.assign(site, {owner: null, kind: null, status: 'empty', delivered: 0, progress: 0, hp: 0, reload: 0, target: null})
+	Object.assign(site, {owner: null, kind: null, status: 'empty', delivered: 0, progress: 0, hp: 0, shield: 0, reload: 0, target: null})
 	// The owner knows about the loss, even with nobody left to see the place
 	for (const player of [0, 1]) {
-		if (player === owner || owner === NEUTRAL || site.seen[player]) {
+		if (player === owner || owner === NEUTRAL && site.memory[player].owner === NEUTRAL || site.seen[player]) {
 			remember(site, player)
 		}
 	}

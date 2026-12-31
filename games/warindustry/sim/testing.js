@@ -1,7 +1,7 @@
 // The testing mode: both players may change the match while it runs, to try out mechanics and balance.
 // The rules of each player are their own business, the battlefield belongs to both.
 // Only reached when the match was started with it, see onAction
-import {HQ, MODS, PACES, SETTINGS, STRUCTURES, VEHICLES} from '../data.js'
+import {HQ, MODS, NEUTRAL, PACES, SETTINGS, SHIELDS, STRUCTURES, VEHICLES} from '../data.js'
 import {cellAt, cellX, cellZ, inside} from './grid.js'
 import {clearSite} from './combat.js'
 import {launch} from './flights.js'
@@ -66,15 +66,23 @@ const DO = {
 		unit.cargo = VEHICLES[vehicle].cargo ?? 0
 		state.units.push(unit)
 	},
-	// A finished building on a forward position, or none
+	// A finished building on a forward position, or none. It can also belong to nobody and shoot at both sides
 	site(state, {player, site, kind}) {
 		const place = state.sites.find(s => s.id === site)
-		if (!place || kind !== null && !(isPlayer(player) && Object.hasOwn(STRUCTURES, kind))) {
+		if (!place || kind !== null && !((isPlayer(player) || player === NEUTRAL) && Object.hasOwn(STRUCTURES, kind))) {
 			return
 		}
 		clearSite(place)
 		if (kind) {
-			Object.assign(place, {owner: player, kind, status: 'active', progress: 1, delivered: STRUCTURES[kind].cost, hp: STRUCTURES[kind].hp, aim: player ? -Math.PI / 2 : Math.PI / 2})
+			Object.assign(place, {owner: player, kind, status: 'active', progress: 1, delivered: STRUCTURES[kind].cost, aim: player ? -Math.PI / 2 : Math.PI / 2})
+			place.hp = fullHealth(place)
+		}
+	},
+	// Protects whatever stands on a forward position. 0 seconds take the shield away
+	shield(state, {site, seconds}) {
+		const place = state.sites.find(s => s.id === site)
+		if (place?.kind && (seconds === 0 || SHIELDS.includes(seconds))) {
+			place.shield = seconds && state.time + seconds
 		}
 	},
 	remove(state, {id}) {

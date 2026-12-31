@@ -188,7 +188,7 @@ export function createInput(root, world, actors, game) {
 	}
 
 	// Tools of the testing mode stay until they are put away
-	function useTestTool({type, player, vehicle, kind}, x, y) {
+	function useTestTool({type, player, vehicle, kind, seconds}, x, y) {
 		const at = world.pick(x, y)
 		const site = siteAt(x, y)
 		if (type === 'spawn' && at) {
@@ -196,6 +196,12 @@ export function createInput(root, world, actors, game) {
 			actors.ping(at.x, at.z, 'move')
 		} else if (type === 'found' && site) {
 			game.act({type: 'test', do: 'site', player, site: site.id, kind})
+		} else if (type === 'shield' && site) {
+			if (site.kind) {
+				game.act({type: 'test', do: 'shield', site: site.id, seconds})
+			} else {
+				game.toast('Place a building there first', 'bad')
+			}
 		} else if (type === 'erase') {
 			const unit = onUnit(game.view.units, x, y) ?? (site ? null : byUnit(game.view.units, x, y))
 			if (unit) {
@@ -208,7 +214,7 @@ export function createInput(root, world, actors, game) {
 
 	function useTool(x, y, keep) {
 		const {tool} = game
-		if (['spawn', 'found', 'erase'].includes(tool.type)) {
+		if (['spawn', 'found', 'erase', 'shield'].includes(tool.type)) {
 			useTestTool(tool, x, y)
 			return
 		}

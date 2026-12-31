@@ -11,7 +11,7 @@ import {createAI, think} from './sim/ai.js'
 import {remember, updateVision} from './sim/vision.js'
 import {CELLS, FIELD, FOREST, LAKE, angleTo, cellAt} from './sim/grid.js'
 import {MARGIN, readRow} from './sim/land.js'
-import {AI, CENTRE, GRAPHS, HQ, MACHINES, NEUTRAL, RULES, SETTINGS, STRUCTURES, UNFINISHED, VEHICLES} from './data.js'
+import {AI, CENTRE, GRAPHS, HQ, MACHINES, NEUTRAL, RULES, SETTINGS, SHIELDS, STRUCTURES, UNFINISHED, VEHICLES} from './data.js'
 
 const PLAYERS = [{id: 'a'}, {id: 'b'}]
 
@@ -527,7 +527,7 @@ test('every finished forward position earns the same without power, only the cen
 	assert.equal(foe.materials, 300)
 	const centre = state.sites.find(s => s.centre)
 	assert.deepEqual([centre.x, centre.z, state.sites.filter(s => s.centre).length], [0, 0, 1])
-	for (const [place, kind, income] of [[site, 'turret', 1], [site, 'depot', 1], [site, 'radio', 1], [centre, 'radio', 2], [centre, 'turret', 2]]) {
+	for (const [place, kind, income] of [[site, 'turret', 1], [site, 'depot', 1], [site, 'radio', 1], [centre, 'radio', 1 + RULES.centreBonus], [centre, 'turret', 1 + RULES.centreBonus]]) {
 		site.owner = centre.owner = null
 		Object.assign(place, {owner: 0, kind, status: 'active'})
 		assert.equal(view(state, 'a').me.income, income)
@@ -1569,7 +1569,7 @@ test('machines only count as working while they do something', () => {
 function guarded(time) {
 	const state = setup()
 	const centre = state.sites.find(s => s.centre)
-	Object.assign(centre, {owner: NEUTRAL, kind: CENTRE.kind, status: 'active', hp: CENTRE.hp})
+	Object.assign(centre, {owner: NEUTRAL, kind: CENTRE.kind, status: 'active', hp: CENTRE.hp, shield: CENTRE.truce})
 	for (const player of [0, 1]) {
 		remember(centre, player)
 	}
@@ -1667,10 +1667,10 @@ test('the computer brings tanks to the centre once it can be damaged, and then b
 	placeFree(state, 'b')
 	const tanks = Array.from({length: 6}, (_, i) => add(state, 'tank', 1, 172 + i % 2 * 5, (i >> 1) * 5 - 5))
 	play(28)
-	assert.equal(ai.siege, false)
+	assert.equal(ai.siege, null)
 	assert.ok(tanks.every(u => Math.hypot(u.x, u.z) > 60))
 	play(5)
-	assert.equal(ai.siege, true)
+	assert.equal(ai.siege, centre.id)
 	play(110)
 	assert.equal(centre.owner, 1, `left ${tanks.filter(u => u.hp > 0).length}, turret ${centre.hp}`)
 })
@@ -1688,4 +1688,78 @@ test('the computer attacks construction sites it sees', () => {
 	assert.equal(state.units[0].order?.type, 'attack')
 	run(state, 20)
 	assert.equal(site.owner, null)
+})
+
+test('testing mode puts neutral buildings on any position', () => {
+	const {state} = testMatch()
+	const [first, second] = state.sites.filter(s => !s.centre)
+	const place = (site, player, kind) => act(state, 'a', {type: 'test', do: 'site', site: site.id, player, kind})
+	place(first, NEUTRAL, 'turret')
+	place(second, NEUTRAL, 'radio')
+	assert.deepEqual([first, second].map(s => [s.owner, s.hp, s.shield]), [[NEUTRAL, CENTRE.hp, 0], [NEUTRAL, STRUCTURES.radio.hp, 0]])
+	place(second, 3, 'turret')
+	assert.equal(second.kind, 'radio', 'there are no other sides')
+	const jeeps = [0, 1].map(owner => add(state, 'jeep', owner, first.x + 12, first.z + owner * 5))
+	jeeps.forEach(u => u.silent = true)
+	run(state, 12)
+	assert.ok(jeeps.every(u => !state.units.includes(u)), 'it shoots at both')
+	assert.equal(view(state, 'a').sites.find(s => s.id === first.id).side, 'guard')
+	// Without a shield it falls to tanks, and only then can anyone build there
+	const tanks = [0, 1, 2, 3].map(i => add(state, 'tank', 1, first.x + 16, first.z + i * 4 - 6))
+	tanks.forEach(u => u.hp = 9999)
+	order(state, 'b', tanks, 'attack', {x: first.x, z: first.z})
+	run(state, 25)
+	assert.deepEqual([first.owner, first.kind], [null, null])
+	place(second, 0, 'depot')
+	assert.deepEqual([second.owner, second.hp], [0, STRUCTURES.depot.hp])
+})
+
+test('testing mode shields any building, for a while or until it is switched off', () => {
+	const {state} = testMatch()
+	const site = state.sites.find(s => !s.centre)
+	const shield = seconds => act(state, 'b', {type: 'test', do: 'shield', site: site.id, seconds})
+	shield(30)
+	assert.equal(site.shield, 0, 'nothing there to protect')
+	act(state, 'a', {type: 'test', do: 'site', site: site.id, player: 0, kind: 'depot'})
+	const full = site.hp
+	const tank = add(state, 'tank', 1, site.x + 12, site.z)
+	order(state, 'b', [tank], 'attack', {x: site.x, z: site.z})
+	shield(12345)
+	assert.equal(site.shield, 0, 'only what is on offer')
+	shield(30)
+	assert.equal(view(state, 'a').sites.find(s => s.id === site.id).safe, 30)
+	run(state, 29)
+	assert.equal(site.hp, full)
+	shield(SHIELDS.at(-1))
+	run(state, 10)
+	assert.equal(site.hp, full)
+	assert.deepEqual(JSON.parse(JSON.stringify(state)), state)
+	assert.ok(near(tank, site.x, site.z, STRUCTURES.depot.radius), 'it drove onto the building meanwhile')
+	shield(0)
+	assert.equal(view(state, 'a').sites.find(s => s.id === site.id).safe, undefined)
+	run(state, 10)
+	assert.ok(site.hp < full)
+	shield(60)
+	act(state, 'a', {type: 'test', do: 'site', site: site.id, kind: null})
+	assert.equal(site.shield, 0, 'gone together with the building')
+	const normal = newMatch(1)
+	const {shield: before, id} = normal.sites.find(s => s.centre)
+	act(normal, 'a', {type: 'test', do: 'shield', site: id, seconds: 0})
+	assert.equal(normal.sites.find(s => s.centre).shield, before, 'not without testing mode')
+})
+
+test('a shield out of sight stays the way it was last seen', () => {
+	const state = setup()
+	const site = state.sites.find(s => !s.centre)
+	Object.assign(site, {owner: 1, kind: 'depot', status: 'active', hp: 350})
+	const scout = add(state, 'jeep', 0, site.x + 15, site.z)
+	scout.silent = true
+	run(state, 0.2)
+	state.units = []
+	run(state, 0.2)
+	site.shield = state.time + 60
+	run(state, 0.2)
+	const seen = view(state, 'a').sites.find(s => s.id === site.id)
+	assert.deepEqual([seen.seen, seen.side, seen.safe], [false, 'enemy', undefined])
+	assert.ok(view(state, 'b').sites.find(s => s.id === site.id).safe > 58)
 })

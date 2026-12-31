@@ -105,8 +105,8 @@ export const knowsLand = (state, player, cell) => state.players[player].mods.sig
 export const knowsSite = (site, player) => site.found[player] || site.seen[player]
 
 // What a player last saw at a forward position. They keep seeing that until they come back
-export function remember({memory, owner, kind, status, hp, aim}, player) {
-	memory[player] = {owner, kind, status, hp, aim}
+export function remember({memory, owner, kind, status, hp, aim, shield}, player) {
+	memory[player] = {owner, kind, status, hp, aim, shield}
 }
 
 // Marks every object with the sides that see it right now

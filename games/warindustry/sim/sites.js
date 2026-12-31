@@ -1,13 +1,14 @@
 // Forward positions: deliveries, construction and turrets
 import {CENTRE, HQ, NEUTRAL, RULES, STRUCTURES, UNFINISHED, VEHICLES} from '../data.js'
-import {engage, pickTarget, reach} from './combat.js'
+import {engage, nameOf, pickTarget, reach} from './combat.js'
 import {tell} from './events.js'
 import {progress} from './factory.js'
 import {shootPlanes} from './flights.js'
 
 export function createSite(spot, index) {
 	const centre = !spot.x && !spot.z
-	const start = centre ? {owner: NEUTRAL, kind: CENTRE.kind, status: 'active', hp: CENTRE.hp, aim: 0} : {owner: null, kind: null, status: 'empty', hp: 0, aim: 0}
+	const start = centre ? {owner: NEUTRAL, kind: CENTRE.kind, status: 'active', hp: CENTRE.hp, aim: 0, shield: CENTRE.truce} : {owner: null, kind: null, status: 'empty', hp: 0, aim: 0, shield: 0}
+	// shield: nothing can damage it before that moment
 	return {
 		id: `s${index}`, x: spot.x, z: spot.z, centre, ...start, delivered: 0, progress: 0,
 		// Everyone knows from the start who holds the middle
@@ -19,7 +20,24 @@ export function createSite(spot, index) {
 export const plannedKind = (state, player, site) => site.owner === player ? site.kind : state.players[player].plans[site.id]
 
 // Unfinished positions can only be repaired up to what they have so far
-export const fullHealth = site => site.status !== 'active' ? UNFINISHED.hp : site.owner === NEUTRAL ? CENTRE.hp : STRUCTURES[site.kind].hp
+export const fullHealth = site => site.status !== 'active' ? UNFINISHED.hp : site.owner === NEUTRAL && site.kind === CENTRE.kind ? CENTRE.hp : STRUCTURES[site.kind].hp
+
+// What is left of a shield, in words
+export const isEndless = seconds => seconds > 1e6
+export const countdown = seconds => isEndless(seconds) ? '∞' : `${Math.floor(seconds / 60)}:${String(Math.floor(seconds % 60)).padStart(2, '0')}`
+
+// Tells everyone concerned when a shield runs out
+export function stepShields(state, before) {
+	for (const site of state.sites.filter(s => s.shield > before && s.shield <= state.time)) {
+		for (const player of [0, 1]) {
+			if (site.owner === player) {
+				tell(state, player, {type: 'text', tone: 'bad', text: `${nameOf(site)} has lost its shield`, x: site.x, z: site.z})
+			} else if (site.owner === NEUTRAL && site.memory[player].owner === NEUTRAL) {
+				tell(state, player, {type: 'text', tone: 'good', text: `${nameOf(site)} can now be destroyed`, x: site.x, z: site.z})
+			}
+		}
+	}
+}
 
 // A truck reached its position. The first load claims it, later ones finish or repair it
 export function deliver(state, truck) {
@@ -43,7 +61,7 @@ export function deliver(state, truck) {
 		delete state.players[owner].plans[site.id]
 		Object.assign(site, {owner, kind, status: 'delivering', hp: UNFINISHED.hp, aim: truck.rot})
 	} else if (site.owner !== owner || site.status !== 'delivering') {
-		const text = site.owner === owner ? 'That position needs no more supplies' : site.owner === NEUTRAL ? 'The turret there has to be destroyed first' : 'The enemy holds that position'
+		const text = site.owner === owner ? 'That position needs no more supplies' : site.owner === NEUTRAL ? 'The neutral building there has to be destroyed first' : 'The enemy holds that position'
 		tell(state, owner, {type: 'text', tone: 'bad', text, x: site.x, z: site.z})
 		return
 	}

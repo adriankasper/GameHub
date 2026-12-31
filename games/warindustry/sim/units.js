@@ -44,11 +44,12 @@ export function giveOrder(unit, order, later = false) {
 // Orders without an end only end when more are waiting: a place is held until it's clear, and bombarded for a few shots
 const isDone = (unit, posted, target) => posted && !target || unit.order?.type === 'bombard' && unit.order.fired >= RULES.bombardShots
 
-// Everyone knows where the neutral turret is, so nobody drives past it by accident. Those sent to fight only do so once they can harm it
-function dangerZone(state, unit) {
-	const guard = state.sites.find(s => s.owner === NEUTRAL)
+// Nobody drives past a neutral turret by accident once their side knows about it. Those sent to fight only do so when they can harm it
+function dangerZones(state, unit) {
 	const fights = ['attack', 'focus', 'bombard', 'defend'].includes(unit.order?.type)
-	return guard && (!fights || isSafe(state, guard)) ? {x: guard.x, z: guard.z, r: STRUCTURES[guard.kind].weapon.range + 4} : null
+	return state.sites
+		.filter(s => s.owner === NEUTRAL && s.memory[unit.owner].owner === NEUTRAL && STRUCTURES[s.kind].weapon && (!fights || isSafe(state, s)))
+		.map(s => ({x: s.x, z: s.z, r: STRUCTURES[s.kind].weapon.range + 4}))
 }
 
 // Drives towards a point. True once there, or as near as it gets
@@ -62,7 +63,7 @@ function drive(state, unit, def, goal, dt) {
 			return false
 		}
 		searches++
-		unit.path = findPath(state.terrain, state.blocked, unit.x, unit.z, goal.x, goal.z, dangerZone(state, unit)) ?? []
+		unit.path = findPath(state.terrain, state.blocked, unit.x, unit.z, goal.x, goal.z, dangerZones(state, unit)) ?? []
 		unit.goal = {x: goal.x, z: goal.z}
 		unit.stuck = 0
 		unit.near = FAR

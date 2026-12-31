@@ -1,7 +1,7 @@
 // The panels around the battlefield. Everything here is drawn from the player's own view
-import {AI, CENTRE, FACTORY, HQ, MACHINES, RULES, SETTINGS, STRUCTURES, VEHICLES} from '../data.js'
+import {AI, CENTRE, FACTORY, HQ, MACHINES, NEUTRAL, RULES, SETTINGS, STRUCTURES, VEHICLES} from '../data.js'
 import {UNLIMITED, canRally, isInUse, isLimited, isWorking, loadPrice, price, salvage, siteIncome, stockLimit, vehiclePrice} from '../sim/factory.js'
-import {fullHealth} from '../sim/sites.js'
+import {countdown, fullHealth, isEndless} from '../sim/sites.js'
 import {summary} from './summary.js'
 import {matchSettings, saveSetting, settings} from './settings.js'
 import {symbol} from './symbols.js'
@@ -45,7 +45,8 @@ const TOOL_HINTS = {
 const TEST_HINTS = {
 	spawn: 'Click where it should appear. Planes fly there from their HQ',
 	found: 'Click a forward position',
-	erase: 'Click a vehicle or a forward position'
+	erase: 'Click a vehicle or a forward position',
+	shield: 'Click a building on a forward position'
 }
 
 const HELP = `
@@ -228,7 +229,9 @@ export function createUI(root, game, {leave, endGame}) {
 			update()
 		} else if (action.ui === 'testSide') {
 			test.side = action.side
-			game.setTool(game.tool?.player === undefined ? game.tool : {...game.tool, player: action.side})
+			const {tool} = game
+			// There are no neutral vehicles
+			game.setTool(tool?.type === 'spawn' && action.side === NEUTRAL ? null : tool?.player === undefined ? tool : {...tool, player: action.side})
 		} else if (action.ui === 'give') {
 			game.act({type: 'test', do: 'give', player: action.player, amount: action.sign * test.amount})
 		} else if (action.ui === 'graphs') {
@@ -418,12 +421,14 @@ export function createUI(root, game, {leave, endGame}) {
 		return bars(rows)
 	}
 
-	function sitePanel(view, site) {
+	const sitePanel = (view, site) => sitePanelText(view, site) + (site.safe > 0 && site.side !== 'guard' ? `<p>Shielded: nothing can damage it${isEndless(site.safe) ? '' : ` for ${countdown(site.safe)}`}</p>` : '')
+
+	function sitePanelText(view, site) {
 		const def = STRUCTURES[site.kind]
 		if (site.side === 'guard') {
 			const full = fullHealth(site)
-			return `<h3><span>${icon(site.kind, 'small neutral')} Neutral turret</span><small>${site.safe > 0 ? `protected for ${clock(site.safe)}` : `${site.seen ? '' : 'Last seen · '}${site.hp}/${full}`}</small></h3>${meter(site.safe > 0 ? site.safe / CENTRE.truce : site.hp / full, 'neutral')}
-				<p>Guards the centre against both sides, and shoots down planes. ${site.safe > 0 ? 'It can\'t be damaged yet.' : 'Destroy it and the position is free for whoever brings supplies first.'}</p>${facts(def)}`
+			return `<h3><span>${icon(site.kind, 'small neutral')} Neutral ${def.name.toLowerCase()}</span><small>${site.safe > 0 ? isEndless(site.safe) ? 'protected' : `protected for ${countdown(site.safe)}` : `${site.seen ? '' : 'Last seen · '}${site.hp}/${full}`}</small></h3>${meter(site.safe > 0 ? Math.min(1, site.safe / CENTRE.truce) : site.hp / full, 'neutral')}
+				<p>${def.weapon ? `Guards ${site.centre ? 'the centre' : 'this position'} against both sides, and shoots down planes.` : 'Belongs to nobody.'} ${site.safe > 0 ? 'It can\'t be damaged yet.' : 'Destroy it and the position is free for whoever brings supplies first.'}</p>${facts(def)}`
 		}
 		if (game.watching) {
 			if (!def) {

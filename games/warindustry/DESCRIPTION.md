@@ -393,6 +393,8 @@ The game should maintain consistent gameplay and combat outcomes for both player
 - Chosen in the match settings, to try out mechanics and balance. Both players get a menu on the left. Each may only change their own rules while the match runs, and those of a computer opponent, but sees the other player's.
 - For each player: infinite materials, fog of war, instant building, army limit, invincible, materials income, production speed, giving or taking any amount of materials, repairing everything, and clearing the dense fog. Switching the fog of war off and on again brings all unexplored land back.
 - Vehicles and planes of either side can be placed on the map by both players, buildings on forward positions too, and all of it can be removed.
+- Buildings can also be neutral: they belong to nobody, and neutral turrets shoot at both sides like the one in the centre.
+- Any building on a forward position can get a shield for 30 seconds, 1 minute, 5 minutes or without an end, and lose it again, the turret in the centre as well. Nothing damages it meanwhile.
 - Time can be paused, slowed down and sped up.
 
 ### Playing alone
@@ -464,7 +466,7 @@ Players can construct multiple extractors to increase their income, but the risi
 
 ### Forward position income
 - Every finished structure on a forward position earns 1 material per second, whatever was built there.
-- The position in the centre of the map earns 1 per second more, so 2 in total.
+- The position in the centre of the map earns 0.5 per second more, so 1.5 in total.
 - Needs no power and no factory space.
 - Earns nothing while it is waiting for supplies or under construction.
 - Stops when the structure is destroyed.

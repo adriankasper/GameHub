@@ -54,14 +54,14 @@ export function createMinimap(canvas, side, fogCanvas, onPick) {
 				dot(s.x, s.z, 6, s.side === 'mine' ? '#5b9cf5' : s.side === 'enemy' ? '#ff6b5e' : s.side === 'guard' ? '#e6dbbd' : s.seen ? '#fff' : '#9aa294')
 				if (s.side === 'guard') {
 					dot(s.x, s.z, 3, '#111')
-					// Closed as long as it can't be damaged
-					if (s.safe > 0) {
-						c.strokeStyle = '#e6dbbd'
-						c.lineWidth = 1.5 * k
-						c.beginPath()
-						c.arc(s.x, s.z, 8 * k, 0, 6.3)
-						c.stroke()
-					}
+				}
+				// Closed as long as it can't be damaged
+				if (s.safe > 0) {
+					c.strokeStyle = '#e6dbbd'
+					c.lineWidth = 1.5 * k
+					c.beginPath()
+					c.arc(s.x, s.z, 8 * k, 0, 6.3)
+					c.stroke()
 				}
 			}
 			for (const h of view.hqs) {

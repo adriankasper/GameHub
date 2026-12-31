@@ -3,7 +3,7 @@
 import {AI, FACTORY, HQ, HQ_X, MACHINES, NEUTRAL, SETTINGS, STRUCTURES, VEHICLES} from '../data.js'
 import {cellAt} from './grid.js'
 import {knowsLand, knowsSite} from './vision.js'
-import {gap, truce} from './combat.js'
+import {gap} from './combat.js'
 import {bomberTime, flightPath} from './flights.js'
 import {findWrecks, workshops} from './salvage.js'
 import {armyLimit, canRally, capacity, fits, isLimited, price, siteIncome} from './factory.js'
@@ -48,7 +48,7 @@ export const createAI = level => ({
 	scouts: [],
 	squad: [], // units on the offensive, the others hold the front
 	strength: 0, // of the squad when it left
-	siege: false, // whether the squad is on its way to the turret in the centre
+	siege: null, // the neutral building the squad is on its way to
 	waves: 0,
 	contact: null, // where enemies were last seen, for recon planes
 	nextFlight: 0
@@ -56,8 +56,10 @@ export const createAI = level => ({
 
 const count = (list, test) => list.filter(test).length
 const worth = units => units.reduce((sum, u) => sum + VEHICLES[u.type].cost * u.hp / VEHICLES[u.type].hp, 0)
-// The neutral turret, as long as this player thinks it still stands
-const guardOf = (state, player) => state.sites.find(s => s.memory[player].owner === NEUTRAL)
+// Neutral buildings, as far as this player knows. Without testing mode that's only the turret in the centre
+const isNeutral = (s, player) => s.memory[player].owner === NEUTRAL
+const isGuard = (s, player) => isNeutral(s, player) && !!STRUCTURES[s.memory[player].kind].weapon
+const isShielded = (state, s, player) => s.memory?.[player].shield > state.time
 const isHeavy = u => VEHICLES[u.type].armored || u.type === 'artillery'
 const health = u => u.hp / VEHICLES[u.type].hp
 const due = (list, time) => list.filter(([from]) => from <= time).map(([, what]) => what)
@@ -118,8 +120,7 @@ function wantedSite(state, player, ai, level, enemies) {
 	if (damaged) {
 		return {site: damaged, kind: damaged.kind}
 	}
-	const guard = guardOf(state, player)
-	const free = state.sites.filter(s => knowsSite(s, player) && s !== guard && s.owner !== player && !ai.enemySites.includes(s.id) && calm(s))
+	const free = state.sites.filter(s => knowsSite(s, player) && !isNeutral(s, player) && s.owner !== player && !ai.enemySites.includes(s.id) && calm(s))
 	// The centre earns more, so it's worth a longer way
 	const far = s => gap(s, state.hqs[player]) - (s.centre ? level.centre : 0)
 	const site = free.reduce((best, s) => !best || far(s) < far(best) ? s : best, null)
@@ -251,8 +252,8 @@ function manage(state, player, ai, level, enemies, danger, act) {
 function scout(state, player, ai, level, act) {
 	const side = player ? -1 : 1
 	const spots = LOOKOUTS.slice(0, level.lookouts).map(([x, z], i) => ({i, x: x * side, z: z * side}))
-	const guard = guardOf(state, player)
-	const open = spots.filter(s => !(guard && gap(s, guard) < GUARDED) && !knowsLand(state, player, cellAt(s.x, s.z)))
+	const guards = state.sites.filter(s => isGuard(s, player))
+	const open = spots.filter(s => guards.every(g => gap(s, g) >= GUARDED) && !knowsLand(state, player, cellAt(s.x, s.z)))
 	const jeeps = state.units.filter(u => u.owner === player && u.type === 'jeep')
 	ai.scouts = ai.scouts.filter(s => jeeps.some(u => u.id === s.id && u.order) && open.some(o => o.i === s.spot))
 	for (const jeep of jeeps) {
@@ -285,7 +286,7 @@ function scout(state, player, ai, level, act) {
 // Jeeps turn wrecks into supply trucks where no enemy is near. Returns the ones that are busy with it
 function salvage(state, player, ai, level, enemies, busy, act) {
 	const armed = enemies.filter(e => VEHICLES[e.type].weapon)
-	const places = [...state.sites.filter(s => ai.enemySites.includes(s.id) || s === guardOf(state, player)), state.hqs[1 - player]]
+	const places = [...state.sites.filter(s => ai.enemySites.includes(s.id) || isGuard(s, player)), state.hqs[1 - player]]
 	const calm = w => armed.every(e => gap(e, w) > GUARDED) && places.every(p => gap(p, w) > GUARDED)
 	const jeeps = state.units.filter(u => u.owner === player && u.type === 'jeep' && !busy.includes(u.id) && !ai.squad.includes(u.id))
 	const working = jeeps.filter(u => u.order?.type === 'collect')
@@ -320,7 +321,7 @@ function survey(state, player, ai, level, enemies, act) {
 	const side = player ? -1 : 1
 	const held = state.sites.filter(s => ai.enemySites.includes(s.id))
 	// The HQ shoots at planes as well
-	const turrets = [...state.sites.filter(s => ai.turrets.includes(s.id) || s === guardOf(state, player)), state.hqs[1 - player]]
+	const turrets = [...state.sites.filter(s => ai.turrets.includes(s.id) || isGuard(s, player)), state.hqs[1 - player]]
 	const squad = state.units.filter(u => ai.squad.includes(u.id))
 	const missed = LOOKOUTS.map(([x, z], i) => ({i, x: x * side, z: z * side})).filter(s => ai.tries[s.i] >= TRIES && !knowsLand(state, player, cellAt(s.x, s.z)))
 	const goals = [squad.length && nearest([...held, state.hqs[1 - player]], middle(squad)), missed[0], ai.contact, nearest(held, home), state.hqs[1 - player]]
@@ -344,7 +345,7 @@ function bomb(state, player, ai, level, enemies, act) {
 	const plane = state.players[player].ready.find(r => r.type === 'bomber')
 	const {radius} = VEHICLES.bomber.flight
 	const guns = [
-		...state.sites.filter(s => ai.turrets.includes(s.id) || s === guardOf(state, player)).map(s => ({x: s.x, z: s.z, r: STRUCTURES.turret.weapon.range + 4})),
+		...state.sites.filter(s => ai.turrets.includes(s.id) || isGuard(s, player)).map(s => ({x: s.x, z: s.z, r: STRUCTURES.turret.weapon.range + 4})),
 		{...state.hqs[1 - player], r: HQ.weapon.range + 4}
 	]
 	const guarded = at => flightPath('bomber', player, state.hqs[player], at, true).some(p => guns.some(g => gap(g, p) < g.r))
@@ -383,7 +384,7 @@ function front(state, player, supplied) {
 
 // Unfinished positions are weak and pay off if nobody stops them, so whoever is near goes there. Returns who does
 function raid(state, player, level, enemies, units, act) {
-	const works = state.sites.filter(s => s.owner === 1 - player && s.seen[player] && s.status !== 'active')
+	const works = state.sites.filter(s => s.owner === 1 - player && s.seen[player] && s.status !== 'active' && !isShielded(state, s, player))
 	const armed = enemies.filter(e => VEHICLES[e.type].weapon)
 	const sent = []
 	for (const site of works) {
@@ -400,17 +401,18 @@ function raid(state, player, level, enemies, units, act) {
 
 function command(state, player, ai, level, enemies, supplied, threat, busy, act) {
 	const enemyHq = state.hqs[1 - player]
-	const guard = guardOf(state, player)
+	const open = state.sites.filter(s => isNeutral(s, player) && !isShielded(state, s, player))
 	const army = state.units.filter(u => u.owner === player && VEHICLES[u.type].weapon && !busy.includes(u.id))
 	let squad = army.filter(u => ai.squad.includes(u.id))
 	if (squad.length && worth(squad) < ai.strength * level.giveUp) {
 		squad = []
 	}
-	if (ai.siege && !guard) {
-		// Those left hold the centre together with the reserve, until there is a building
-		squad = []
+	if (!open.some(s => s.id === ai.siege)) {
+		// Those left hold the place together with the reserve, until there is a building
+		squad = ai.siege ? [] : squad
+		ai.siege = null
 	}
-	ai.siege &&= squad.length > 0
+	ai.siege = squad.length ? ai.siege : null
 	const waiting = army.filter(u => !squad.includes(u))
 	const resting = level.repairs && !threat ? waiting.filter(u => health(u) < REST[u.repairing ? 1 : 0]) : []
 	for (const unit of resting.filter(u => !u.repairing)) {
@@ -435,11 +437,11 @@ function command(state, player, ai, level, enemies, supplied, threat, busy, act)
 		// Whoever has more positions wins in the end, so waiting makes it worse when the enemy has them
 		const behind = ai.enemySites.length > count(state.sites, s => s.owner === player)
 		const needed = Math.min(level.wave + level.waveGrowth * ai.waves, level.waveLimit) * (behind ? level.behind : 1)
-		if (guard && !truce(state) && !squad.length && count(ready, isHeavy) >= level.siege) {
+		if (open.length && !squad.length && count(ready, isHeavy) >= level.siege) {
 			// Scouts would arrive first and only die
 			squad = ready.filter(isHeavy)
 			ai.strength = worth(squad)
-			ai.siege = true
+			ai.siege = nearest(open, middle(squad)).id
 		} else if (state.time >= level.firstAttack && worth(ready) >= needed * (squad.length ? 0.6 : 1)) {
 			ai.waves += squad.length ? 0 : 1
 			squad = [...squad, ...ready]
@@ -450,8 +452,8 @@ function command(state, player, ai, level, enemies, supplied, threat, busy, act)
 	}
 	if (squad.length) {
 		// Positions on the way first, they would shoot at every reinforcement
-		const targets = [enemyHq, ...state.sites.filter(s => ai.enemySites.includes(s.id))]
-		const target = ai.siege ? guard : nearest(targets, middle(squad))
+		const targets = [enemyHq, ...state.sites.filter(s => ai.enemySites.includes(s.id) && !isShielded(state, s, player))]
+		const target = ai.siege ? open.find(s => s.id === ai.siege) : nearest(targets, middle(squad))
 		const guns = squad.filter(u => u.type === 'artillery' && gap(u, target) < SHELLING)
 		send(squad.filter(u => !guns.includes(u)), 'attack', target, act)
 		const idle = guns.filter(u => u.order?.type !== 'bombard' || gap(u.order, target) > 5)

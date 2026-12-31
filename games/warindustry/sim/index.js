@@ -1,14 +1,14 @@
 // The whole match. Runs on the host only; players see it through view.js
-import {AI, CENTRE, HQ, HQ_X, MACHINES, NEUTRAL, SETTINGS, VEHICLES, STRUCTURES} from '../data.js'
+import {AI, HQ, HQ_X, MACHINES, NEUTRAL, SETTINGS, VEHICLES, STRUCTURES} from '../data.js'
 import {CELLS, cellAt, cellX, cellZ, inside} from './grid.js'
 import {generateMap} from './map.js'
 import {roadPoints} from './roadlines.js'
 import {nearestFree} from './path.js'
 import {knowsSite, updateVision} from './vision.js'
-import {findEnemy, gap, isSafe, stepShells, truce} from './combat.js'
+import {findEnemy, gap, stepShells} from './combat.js'
 import {launch, stepFlights} from './flights.js'
 import {createUnit, formation, giveOrder, selfDestruct, stepUnits} from './units.js'
-import {createSite, plannedKind, stepBuildings, stepRepairs} from './sites.js'
+import {countdown, createSite, isEndless, plannedKind, stepBuildings, stepRepairs, stepShields} from './sites.js'
 import {tell} from './events.js'
 import {assignWrecks, stepWrecks, unloadOrder} from './salvage.js'
 import {createAI, think} from './ai.js'
@@ -141,12 +141,7 @@ function step(state, dt) {
 	const before = state.time
 	state.time += dt
 	state.step++
-	const centre = state.sites.find(s => s.owner === NEUTRAL)
-	if (centre && before < CENTRE.truce && state.time >= CENTRE.truce) {
-		for (const player of [0, 1]) {
-			tell(state, player, {type: 'text', tone: 'good', text: 'The centre turret can now be destroyed', x: centre.x, z: centre.z})
-		}
-	}
+	stepShields(state, before)
 	stepFactory(state, 0, dt)
 	stepFactory(state, 1, dt)
 	gather(state, 0)
@@ -173,9 +168,10 @@ const ACTIONS = {
 		} else if (order === 'focus') {
 			// Only what the player can see may be targeted, or this would reveal hidden units
 			const enemy = findEnemy(state, player, target)
-			if (enemy && isSafe(state, enemy)) {
-				const left = Math.ceil(truce(state))
-				tell(state, player, {type: 'text', tone: 'bad', text: `The centre is protected for another ${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}`, x: enemy.x, z: enemy.z})
+			// A shield nobody has seen stays a secret
+			const shield = enemy?.seen[player] ? enemy.shield : enemy?.memory?.[player].shield
+			if (shield > state.time) {
+				tell(state, player, {type: 'text', tone: 'bad', text: isEndless(shield) ? 'Nothing can damage that while it has a shield' : `The shield there lasts for another ${countdown(Math.ceil(shield - state.time))}`, x: enemy.x, z: enemy.z})
 			} else if (enemy?.seen[player]) {
 				units.filter(u => VEHICLES[u.type].weapon).forEach(u => giveOrder(u, {type: 'focus', target, x: enemy.x, z: enemy.z}, queue))
 			}
@@ -270,7 +266,7 @@ const ACTIONS = {
 function supplyGoal(state, player, id) {
 	const site = state.sites.find(s => s.id === id && knowsSite(s, player))
 	if (site?.owner === NEUTRAL) {
-		tell(state, player, {type: 'text', tone: 'bad', text: 'The turret there has to be destroyed first', x: site.x, z: site.z})
+		tell(state, player, {type: 'text', tone: 'bad', text: 'The neutral building there has to be destroyed first', x: site.x, z: site.z})
 		return null
 	}
 	if (site && !plannedKind(state, player, site)) {

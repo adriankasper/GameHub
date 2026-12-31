@@ -1004,7 +1004,7 @@
 	display: grid;
 	grid-template-columns: 1fr 58px 58px;
 	align-items: center;
-	gap: 4px;
+	gap: 1px 4px;
 	font-size: 14px;
 }
 

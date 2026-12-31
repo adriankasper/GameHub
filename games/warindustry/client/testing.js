@@ -1,6 +1,7 @@
 // The menu of the testing mode. Each player changes their own rules, but may place and remove things for both sides
 import {symbol} from './symbols.js'
-import {MODS, PACES, SETTINGS, STRUCTURES, VEHICLES} from '../data.js'
+import {MODS, NEUTRAL, PACES, SETTINGS, SHIELDS, STRUCTURES, VEHICLES} from '../data.js'
+import {countdown, isEndless} from '../sim/sites.js'
 
 // tools from ui.js: button, icon, safe
 export function testMenu(game, {button, icon, safe}, {side, folded}) {
@@ -36,16 +37,17 @@ export function testMenu(game, {button, icon, safe}, {side, folded}) {
 			mayChange(i) ? button('Clear', change({do: 'explore', player: i}), {title: `Clear the dense fog: ${names[i]}`}) : '<small></small>')
 	]
 	// In the colour of the side it's for
-	const picture = type => icon(type, side === view.side ? 'small' : 'small foe')
-	const tool = (tool, label, title) => {
-		const on = game.tool?.type === tool.type && game.tool.vehicle === tool.vehicle && game.tool.kind === tool.kind
-		return button(label, {ui: 'tool', tool: on ? null : {...tool, player: side}}, {on, title})
+	const picture = type => icon(type, side === NEUTRAL && STRUCTURES[type] ? 'small neutral' : side === 1 - view.side ? 'small foe' : 'small')
+	const tool = (tool, label, title, off = false) => {
+		const on = game.tool?.type === tool.type && game.tool.vehicle === tool.vehicle && game.tool.kind === tool.kind && game.tool.seconds === tool.seconds
+		return button(label, {ui: 'tool', tool: on ? null : {...tool, player: side}}, {on, off, title})
 	}
 	return `${head}
 		<section><div class="wi-mods"><span></span>${order.map(i => `<b>${names[i]}</b>`).join('')}${[...mods, ...rates, ...once].join('')}</div>
 			${view.ai ? `<div class="wi-chips">${button(`Computer opponent ${computer ? 'on' : 'off'}`, change({do: 'computer', on: !computer}), {on: computer, title: 'Switched off it stops deciding, and its vehicles only follow the orders they have'})}</div>` : ''}</section>
 		<section><h3>Place on the map</h3>
-			<div class="wi-chips"><small>For</small>${order.map(i => button(names[i], {ui: 'testSide', side: i}, {on: side === i})).join('')}</div>
-			<div class="wi-spawn">${Object.entries(VEHICLES).map(([vehicle, {name}]) => tool({type: 'spawn', vehicle}, picture(vehicle), name)).join('')}</div>
-			<div class="wi-spawn">${Object.entries(STRUCTURES).map(([kind, {name}]) => tool({type: 'found', kind}, picture(kind), `${name}, on a forward position`)).join('')}${tool({type: 'erase'}, 'Remove', 'Removes vehicles, and buildings on forward positions')}</div></section>`
+			<div class="wi-chips"><small>For</small>${order.map(i => button(names[i], {ui: 'testSide', side: i}, {on: side === i})).join('')}${button('Neutral', {ui: 'testSide', side: NEUTRAL}, {on: side === NEUTRAL, title: 'Buildings that belong to nobody. Turrets shoot at both sides'})}</div>
+			<div class="wi-spawn">${Object.entries(VEHICLES).map(([vehicle, {name}]) => tool({type: 'spawn', vehicle}, picture(vehicle), side === NEUTRAL ? 'There are no neutral vehicles' : name, side === NEUTRAL)).join('')}</div>
+			<div class="wi-spawn">${Object.entries(STRUCTURES).map(([kind, {name}]) => tool({type: 'found', kind}, picture(kind), `${name}, on a forward position`)).join('')}${tool({type: 'erase'}, 'Remove', 'Removes vehicles, and buildings on forward positions')}</div>
+			<div class="wi-chips"><small>Shield</small>${SHIELDS.map(seconds => tool({type: 'shield', seconds}, countdown(seconds), `Nothing can damage the forward position you click ${isEndless(seconds) ? 'until you take the shield off' : 'for this long'}`)).join('')}${tool({type: 'shield', seconds: 0}, 'Off', 'Takes the shield off the forward position you click')}</div></section>`
 }

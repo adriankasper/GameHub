@@ -81,7 +81,7 @@ export const UNFINISHED = {hp: 80, vision: 6}
 // Owner of what belongs to neither player
 export const NEUTRAL = 2
 // A turret guards the middle position against both sides, or whoever gets there first could hold it until there are tanks.
-// truce: from this moment on it can be damaged
+// truce: how long its shield lasts from the start
 export const CENTRE = {kind: 'turret', hp: 600, truce: 300}
 
 export const FACTORY = {
@@ -116,6 +116,8 @@ export const MODS = {
 	limits: {name: 'Army limit', about: 'Switched off, there can be any number of vehicles and motor pools', lifts: true},
 	immortal: {name: 'Invincible', about: 'Vehicles, planes, positions and the HQ take no damage'}
 }
+// Seconds a shield can last that is put on a forward position. The last one is for ever, but Infinity isn't JSON
+export const SHIELDS = [30, 60, 300, 1e9]
 export const PACES = [0, 0.5, 1, 2, 4]
 
 // What is recorded during a match, for the graphs after it. most: fixed top of the graph, least: its top is never lower

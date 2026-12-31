@@ -1,4 +1,5 @@
-// The dome over the neutral turret while it can't be damaged, with a clock above it
+// The dome over a forward position while it can't be damaged, with a clock above it
+import {countdown} from '../sim/sites.js'
 import {THREE} from './scene.js'
 
 const RADIUS = 4.9
@@ -104,12 +105,12 @@ export function createShield() {
 		set(seconds) {
 			left = seconds
 			if (seconds > 0) {
-				write(`${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`)
+				write(countdown(seconds))
 			}
 		},
 		// Returns whether it's still there. At the end it swells and vanishes
 		draw(dt, camera) {
-			strength = Math.max(0, strength - (left > 0 ? 0 : dt * 1.2))
+			strength = Math.max(0, Math.min(1, strength + (left > 0 ? 1 : -1) * dt * 1.2))
 			dome.material.uniforms.time.value += dt
 			dome.material.uniforms.strength.value = strength
 			dome.scale.setScalar(1 + (1 - strength) * 0.5)

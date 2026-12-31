@@ -146,9 +146,9 @@ function straightCost(weight, a, b) {
 const DETOUR = 8
 
 // Waypoints from one position to another as [x, z] pairs, or null if there is no way.
-// avoid: a circle {x, z, r} to drive around, unless the goal is inside
-export function findPath(terrain, blocked, x, z, toX, toZ, avoid) {
-	const risk = i => avoid && Math.hypot(cellX(i) - avoid.x, cellZ(i) - avoid.z) < avoid.r ? DETOUR : 1
+// avoid: circles {x, z, r} to drive around, unless the goal is inside
+export function findPath(terrain, blocked, x, z, toX, toZ, avoid = []) {
+	const risk = i => avoid.some(a => Math.hypot(cellX(i) - a.x, cellZ(i) - a.z) < a.r) ? DETOUR : 1
 	const weight = i => blocked[i] ? Infinity : risk(i) / TERRAIN_SPEED[terrain[i]]
 	const wanted = cellAt(toX, toZ)
 	const goal = nearestFree(blocked, wanted)
