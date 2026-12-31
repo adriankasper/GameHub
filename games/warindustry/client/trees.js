@@ -1,5 +1,7 @@
 // Trees and bushes. Painted from dark at the bottom to light at the top, so they look round without any textures
 import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js'
+import {MAP} from '../data.js'
+import {CELLS, DEPTH, WIDTH, clamp, eachCellNear} from '../sim/grid.js'
 
 const BARK = 0x5a4632
 // Always the same "random" numbers, so every tree of a kind is the same shape
@@ -70,10 +72,10 @@ function conifer() {
 	return all.done()
 }
 
-// A few round clumps of leaves
+// Clumps of leaves, slim and not wider at the top, so vehicles below can be seen
 function leafy() {
-	const all = builder().add(trunk(1.1, 0.17), BARK, BARK)
-	const clumps = [[0, 1.9, 0, 0.95], [0.5, 1.5, 0.25, 0.65], [-0.42, 1.55, 0.36, 0.62], [-0.1, 1.5, -0.55, 0.66], [0.15, 2.5, -0.05, 0.6]]
+	const all = builder().add(trunk(1, 0.14), BARK, BARK)
+	const clumps = [[0.05, 1.3, 0, 0.66], [0.3, 1.65, 0.16, 0.47], [-0.27, 1.75, -0.14, 0.48], [0.02, 2.25, 0.03, 0.46], [-0.02, 2.7, 0, 0.29]]
 	clumps.forEach(([x, y, z, r], n) => {
 		const ball = new THREE.IcosahedronGeometry(r, 1)
 		const {position} = ball.attributes
@@ -100,10 +102,65 @@ const KINDS = {conifer, leafy, bush}
 const shapes = {}
 const material = new THREE.MeshLambertMaterial({vertexColors: true, shadowSide: THREE.DoubleSide})
 
+// How solid the trees around a vehicle stay
+const FAINT = 0.2
+
+// Trees near vehicles become see-through. A little map says where, with one point for each cell
+export function createClearings() {
+	const levels = new Float32Array(CELLS)
+	const data = new Uint8Array(CELLS)
+	const map = new THREE.DataTexture(data, MAP.cols, MAP.rows, THREE.RedFormat)
+	map.magFilter = map.minFilter = THREE.LinearFilter
+	map.unpackAlignment = 1
+	map.needsUpdate = true
+	let active = new Set()
+
+	const material = new THREE.MeshLambertMaterial({
+		vertexColors: true, shadowSide: THREE.DoubleSide,
+		// Not "transparent", that would draw them after the roads and the smoke
+		blending: THREE.CustomBlending, blendSrcAlpha: THREE.OneFactor, blendDstAlpha: THREE.OneMinusSrcAlphaFactor
+	})
+	material.onBeforeCompile = shader => {
+		shader.uniforms.clearings = {value: map}
+		shader.vertexShader = `uniform sampler2D clearings;\nvarying float vOpen;\n${shader.vertexShader}`
+			// The whole tree at once, but the trunk stays, so it still looks like a forest
+			.replace('#include <begin_vertex>', `#include <begin_vertex>
+				vOpen = texture2D(clearings, instanceMatrix[3].xz / vec2(${WIDTH}., ${DEPTH}.) + 0.5).r * smoothstep(0.2, 0.8, position.y);`)
+		shader.fragmentShader = `varying float vOpen;\n${shader.fragmentShader}`
+			.replace('#include <color_fragment>', `#include <color_fragment>\ndiffuseColor.a = 1.0 - vOpen * ${1 - FAINT};`)
+	}
+
+	return {
+		material,
+		// spots: {x, z, r} of what should be seen
+		open(spots, dt) {
+			const wanted = new Map()
+			for (const {x, z, r} of spots) {
+				eachCellNear(x, z, r + 3, (i, d) => wanted.set(i, Math.max(wanted.get(i) ?? 0, clamp((r + 3 - d) / 2.5, 0, 1))))
+			}
+			const next = new Set()
+			for (const i of new Set([...active, ...wanted.keys()])) {
+				const goal = wanted.get(i) ?? 0
+				levels[i] += clamp(goal - levels[i], -dt * 2.5, dt * 2.5)
+				const value = Math.round(levels[i] * 255)
+				if (value !== data[i]) {
+					data[i] = value
+					map.needsUpdate = true
+				}
+				if (levels[i] > 0 || goal) {
+					next.add(i)
+				}
+			}
+			active = next
+		},
+		destroy: () => map.dispose()
+	}
+}
+
 // Many trees at once. Fill it with setMatrixAt and setColorAt, the colour only shades the painted one
-export function treeMesh(kind, most) {
+export function treeMesh(kind, most, look = material) {
 	shapes[kind] ??= KINDS[kind]()
-	const mesh = new THREE.InstancedMesh(shapes[kind], material, most)
+	const mesh = new THREE.InstancedMesh(shapes[kind], look, most)
 	mesh.castShadow = true
 	mesh.receiveShadow = true
 	mesh.frustumCulled = false

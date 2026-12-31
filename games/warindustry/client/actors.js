@@ -265,6 +265,7 @@ export function createActors({scene, camera}, side) {
 			showRanges(actor, selection.has(u.id) && (few || u.type === 'artillery') ? weaponRings(def.weapon, mine ? 0xffffff : 0xff6b5e) : [])
 			actor.repairing = mine && u.repairing
 			actor.hidden = !!u.hidden
+			actor.radius = def.radius
 		}
 		for (const h of view.hqs) {
 			const mine = h.owner === home
@@ -495,6 +496,8 @@ export function createActors({scene, camera}, side) {
 
 	return {
 		sync, play,
+		// Where the vehicles on the ground are drawn right now
+		vehicles: () => [...actors.values()].filter(a => a.radius).map(({root: {position}, radius}) => ({x: position.x, z: position.z, r: radius})),
 		// The area a plane would cover, or nothing
 		showArea(at, r) {
 			area.visible = !!at

@@ -6,7 +6,7 @@ import {createGround} from './ground.js'
 import {createMist} from './mist.js'
 import {createRoads} from './roads.js'
 import {buildScenery, heightAt} from './scenery.js'
-import {treeMesh} from './trees.js'
+import {createClearings, treeMesh} from './trees.js'
 
 export {THREE}
 
@@ -101,10 +101,14 @@ export function createScene(root, side) {
 	}
 	openCompounds(side < 0)
 
-	const PER_CELL = 2
 	const MOST_TREES = 24000
-	const trees = Object.fromEntries(['conifer', 'leafy', 'bush'].map(kind => [kind, treeMesh(kind, MOST_TREES)]))
-	scene.add(...Object.values(trees))
+	const clearings = createClearings()
+	const trees = Object.fromEntries(['conifer', 'leafy', 'bush'].map(kind => [kind, treeMesh(kind, MOST_TREES, clearings.material)]))
+	for (const mesh of Object.values(trees)) {
+		// After everything solid, which has to show through them
+		mesh.renderOrder = 0.5
+		scene.add(mesh)
+	}
 
 	// Cloudy, so trees of a kind stand together
 	const groves = (x, z) => Math.sin(x * 0.11 + Math.sin(z * 0.07) * 2) + Math.sin(z * 0.13 + Math.sin(x * 0.05) * 2.4)
@@ -115,15 +119,18 @@ export function createScene(root, side) {
 		for (const mesh of Object.values(trees)) {
 			mesh.count = 0
 		}
-		for (let i = 0; i < CELLS; i++) {
+		for (let n = 0; n < CELLS; n++) {
+			// From the camera backwards. So only the nearest of several see-through trees is drawn, and they never add up
+			const i = f > 0 ? CELLS - 1 - n : n
 			if (known[i] !== FOREST + 1) {
 				continue
 			}
-			for (let t = 0; t < PER_CELL; t++) {
+			// One tree in each cell, and something small in some
+			for (let t = 0; t < (noise(i * 11) < 0.35 ? 2 : 1); t++) {
 				const r = noise(i * 3 + t)
 				const [x, z] = [cellX(i) + (noise(i + t * 0.37) - 0.5) * 1.9, cellZ(i) + (noise(i * 2 + t * 0.61) - 0.5) * 1.9]
 				const lot = noise(i * 7 + t * 5)
-				const mesh = trees[lot < 0.14 ? 'bush' : groves(x, z) + (lot - 0.5) * 1.6 > 0.35 ? 'leafy' : 'conifer']
+				const mesh = trees[t || lot < 0.12 ? 'bush' : groves(x, z) + (lot - 0.5) * 1.6 > 0.35 ? 'leafy' : 'conifer']
 				if (mesh.count === MOST_TREES) {
 					continue
 				}
@@ -230,6 +237,15 @@ export function createScene(root, side) {
 			fly.z = clamp(fly.z + z * forward + Math.sin(fly.yaw) * right, -600, 600)
 			fly.y = clamp(fly.y + y * forward + up, heightAt(fly.x, fly.z) + 2, 450)
 		},
+		// Makes the trees see-through that hide these vehicles: {x, z, r}
+		showThroughTrees(vehicles, dt) {
+			clearings.open(vehicles.map(({x, z, r}) => {
+				// Those towards the camera hide the most
+				const [dx, dz] = [camera.position.x - x, camera.position.z - z]
+				const shift = 1.3 / Math.max(1, Math.hypot(dx, dz))
+				return {x: x + dx * shift, z: z + dz * shift, r}
+			}), dt)
+		},
 		draw(dt) {
 			if (fly) {
 				flyAhead()
@@ -261,6 +277,7 @@ export function createScene(root, side) {
 				o.material?.map?.dispose()
 				o.material?.dispose?.()
 			})
+			clearings.destroy()
 			mist.destroy()
 			ground.destroy()
 			renderer.dispose()

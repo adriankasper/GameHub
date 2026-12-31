@@ -60,6 +60,7 @@ The battlefield contains different terrain types that affect vehicle movement, v
 - Forests can only be removed through artillery bombardment.
 - Artillery bombardment removes the trees, converting the forest into open field.
 - Forest terrain itself remains visible even when units inside it are concealed.
+- Trees around vehicles the player can see become see-through, so nothing visible gets lost under them. Unseen enemies leave no trace.
 - Radar cannot reveal vehicles hidden inside forests. Recon planes can.
 
 ### Open field

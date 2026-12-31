@@ -258,6 +258,7 @@ export function mount(el, {state, players, spectators, selfId, send, leave, endG
 		}
 		input.draw(dt)
 		actors.draw(dt)
+		world.showThroughTrees(actors.vehicles(), dt)
 		bases.draw(dt)
 		if (sinceMap > 0.05) {
 			if (fog.draw(known, sinceMap, game.view.winner !== null || !!game.view.me?.mods.sight)) {
