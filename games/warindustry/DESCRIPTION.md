@@ -636,3 +636,6 @@ This includes:
 The game should be balanced around the intended match duration and the goal of supporting multiple viable strategies.
 
 Avoid arbitrary hardcoded values scattered throughout the code. Keep balance values centralized in configurable game data so they can be adjusted easily during playtesting.
+
+## Look of the interface
+- The interface looks like field equipment: olive metal, bolts, stencil letters, warning stripes. Yellow means switched on.

@@ -1,4 +1,5 @@
 // The menu of the testing mode. Each player changes their own rules, but may place and remove things for both sides
+import {symbol} from './symbols.js'
 import {MODS, PACES, SETTINGS, STRUCTURES, VEHICLES} from '../data.js'
 
 // tools from ui.js: button, icon, safe
@@ -8,7 +9,7 @@ export function testMenu(game, {button, icon, safe}, {side, folded}) {
 	const names = [0, 1].map(i => i === view.side ? 'You' : safe(game.names[i]))
 	const change = action => ({type: 'test', ...action})
 	const head = `<section class="wi-testhead"><h3>Testing mode${button(folded ? 'Show' : 'Hide', {ui: 'foldTest'})}</h3>
-		<div class="wi-chips"><small>Time</small>${PACES.map(value => button(value ? `${value}×` : '❚❚', change({do: 'pace', value}), {on: pace === value, title: value ? '' : 'Pause'})).join('')}</div></section>`
+		<div class="wi-chips"><small>Time</small>${PACES.map(value => button(value ? `${value}×` : symbol('pause'), change({do: 'pace', value}), {on: pace === value, title: value ? '' : 'Pause'})).join('')}</div></section>`
 	if (folded) {
 		return head
 	}

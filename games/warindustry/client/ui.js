@@ -4,6 +4,7 @@ import {UNLIMITED, canRally, isInUse, isLimited, isWorking, loadPrice, price, sa
 import {fullHealth} from '../sim/sites.js'
 import {summary} from './summary.js'
 import {matchSettings, saveSetting, settings} from './settings.js'
+import {symbol} from './symbols.js'
 import {testMenu} from './testing.js'
 import {graphs, showMoment} from './graphs.js'
 import {GROUPS, LOUDEST} from './sound.js'
@@ -111,7 +112,7 @@ export function createUI(root, game, {leave, endGame}) {
 	page.className = 'wi-ui'
 	page.innerHTML = `
 		<div class="wi-top"><div class="wi-stats"></div><div class="wi-hqs"><b class="wi-me"></b><span class="wi-score"></span><b class="wi-foe"></b></div>
-			<div class="wi-exit"><button class="on wi-results" data-act='{"ui":"results"}' hidden>Results</button><label class="wi-volume" title="Sound volume">🔊<input type="range" min="0" max="1" step="0.05" aria-label="Sound volume"></label><button data-act='{"ui":"help"}'>Help</button>${endGame ? `<button data-act='{"ui":"end"}'>Back to lobby</button>` : ''}<button data-act='{"ui":"leave"}'>Leave</button></div></div>
+			<div class="wi-exit"><button class="on wi-results" data-act='{"ui":"results"}' hidden>Results</button><label class="wi-volume" title="Sound volume">${symbol('volume')}<input type="range" min="0" max="1" step="0.05" aria-label="Sound volume"></label><button data-act='{"ui":"help"}'>Help</button>${endGame ? `<button data-act='{"ui":"end"}'>Back to lobby</button>` : ''}<button data-act='{"ui":"leave"}'>Leave</button></div></div>
 		<div class="wi-side"></div>
 		<div class="wi-left"></div>
 		<div class="wi-test" hidden></div>
@@ -268,10 +269,10 @@ export function createUI(root, game, {leave, endGame}) {
 	function stats({me}) {
 		const short = me.usage > me.supply
 		const income = me.materials >= me.capacity ? 'full' : `+${me.income}/s`
-		const store = me.mods.materials ? '<span title="Nothing costs materials right now">Materials <b>∞</b></span>' : `<span title="Materials in storage, and what extractors and forward positions earn">Materials <b>${me.materials}</b>/${me.capacity} <small>${income}</small></span>`
+		const store = me.mods.materials ? `<span title="Nothing costs materials right now">${symbol('materials')}Materials <b>∞</b></span>` : `<span title="Materials in storage, and what extractors and forward positions earn">${symbol('materials')}Materials <b>${me.materials}</b>/${me.capacity} <small>${income}</small></span>`
 		return `${store}
-			<span title="Power used and generated" class="${short ? 'bad' : ''}">Power <b>${me.usage}</b>/${me.supply}</span>
-			<span title="Vehicles on the battlefield">Army <b>${me.army}</b>/${limit(me.armyLimit)}</span>`
+			<span title="Power used and generated" class="${short ? 'bad' : ''}">${symbol('power')}Power <b>${me.usage}</b>/${me.supply}</span>
+			<span title="Vehicles on the battlefield">${symbol('army')}Army <b>${me.army}</b>/${limit(me.armyLimit)}</span>`
 	}
 
 	// One player's whole economy, for those who may see both
@@ -312,9 +313,9 @@ export function createUI(root, game, {leave, endGame}) {
 
 	// What a factory does on its own
 	function automation(m) {
-		const gather = canRally(m.type) ? button('⚑ Rally point', {ui: 'tool', tool: {type: 'rally', machine: m.id}}, {on: !!m.rally || game.tool?.machine === m.id, title: `Finished ${m.type === 'light' ? 'jeeps' : 'vehicles'} deploy and drive there on their own`}) : ''
+		const gather = canRally(m.type) ? button(`${symbol('rally')}Rally point`, {ui: 'tool', tool: {type: 'rally', machine: m.id}}, {on: !!m.rally || game.tool?.machine === m.id, title: `Finished ${m.type === 'light' ? 'jeeps' : 'vehicles'} deploy and drive there on their own`}) : ''
 		const clear = m.rally ? button('×', {type: 'rally', id: m.id}, {title: 'Remove the rally point'}) : ''
-		return `<div class="wi-chips">${gather}${clear}${button('↻ Repeat', {type: 'repeat', id: m.id, on: !m.repeat}, {on: m.repeat, title: 'Finished vehicles go back into the queue'})}</div>`
+		return `<div class="wi-chips">${gather}${clear}${button(`${symbol('repeat')}Repeat`, {type: 'repeat', id: m.id, on: !m.repeat}, {on: m.repeat, title: 'Finished vehicles go back into the queue'})}</div>`
 	}
 
 	function production({me}, watching = false) {
@@ -381,24 +382,25 @@ export function createUI(root, game, {leave, endGame}) {
 			return `<h3>${title}</h3>${about}<p>${only.silent ? 'Silent mode · ' : ''}Orders: ${orders}</p>`
 		}
 		const silent = units.every(u => u.silent)
-		const commands = COMMANDS.map(([name, label, key]) => button(`${label}<small>${key}</small>`, {ui: 'command', name}, {on: game.tool?.order === name}))
+		const order = (name, label, key, options) => button(`${symbol(name)}${label}<small>${key}</small>`, {ui: 'command', name}, options)
+		const commands = COMMANDS.map(([name, label, key]) => order(name, label, key, {on: game.tool?.order === name}))
 		if (units.some(u => VEHICLES[u.type].weapon?.shell)) {
-			commands.push(button('Bombard<small>B</small>', {ui: 'command', name: 'bombard'}, {on: game.tool?.order === 'bombard'}))
+			commands.push(order('bombard', 'Bombard', 'B', {on: game.tool?.order === 'bombard'}))
 		}
 		if (units.some(u => VEHICLES[u.type].scrap)) {
-			commands.push(button('Collect wrecks<small>G</small>', {ui: 'command', name: 'collect'}, {on: units.some(u => u.order?.type === 'collect'), title: `Jeeps drive to the nearest wrecks of your vehicles. ${VEHICLES.jeep.scrap} turn a jeep into a loaded supply truck`}))
+			commands.push(order('collect', 'Collect wrecks', 'G', {on: units.some(u => u.order?.type === 'collect'), title: `Jeeps drive to the nearest wrecks of your vehicles. ${VEHICLES.jeep.scrap} turn a jeep into a loaded supply truck`}))
 		}
 		if (units.some(u => u.cargo)) {
-			commands.push(button('Return supplies<small>U</small>', {ui: 'command', name: 'unload'}, {on: units.some(u => u.order?.type === 'unload'), title: `Drives to the nearest HQ or depot. You get ${VEHICLES.truck.cargo} materials, the truck is used up`}))
+			commands.push(order('unload', 'Return supplies', 'U', {on: units.some(u => u.order?.type === 'unload'), title: `Drives to the nearest HQ or depot. You get ${VEHICLES.truck.cargo} materials, the truck is used up`}))
 		}
-		commands.push(button(`Silent<small>V</small>`, {ui: 'command', name: 'mode'}, {on: silent, title: 'Only fire back when attacked'}))
-		commands.push(button(`${game.arming ? 'Click again' : 'Self-destruct'}<small>Del</small>`, {ui: 'command', name: 'destruct'}, {on: game.arming, title: 'Blows up the selected vehicles to make room for others. Nothing is paid back'}))
+		commands.push(order('mode', 'Silent', 'V', {on: silent, title: 'Only fire back when attacked'}))
+		commands.push(order('destruct', game.arming ? 'Click again' : 'Self-destruct', 'Del', {on: game.arming, title: 'Blows up the selected vehicles to make room for others. Nothing is paid back'}))
 		const waiting = Math.max(...units.map(u => u.queue?.length ?? 0))
 		const queued = waiting ? `<p>${waiting} more order${waiting === 1 ? '' : 's'} waiting</p>` : ''
 		const cargo = units.some(u => u.cargo) ? '<p>Right click a forward position to deliver supplies, or your HQ or a depot to bring them back</p>' : ''
 		const {scrap} = units.length === 1 ? only : {}
 		const wrecks = scrap ? bars([['Wrecks', scrap / VEHICLES[only.type].scrap, `${scrap}/${VEHICLES[only.type].scrap}`, 'build']]) : ''
-		return `<h3>${title}</h3>${about}${wrecks}<div class="wi-row">${commands.join('')}</div>${queued}${cargo}`
+		return `<h3>${title}</h3>${about}${wrecks}<div class="wi-row wi-orders">${commands.join('')}</div>${queued}${cargo}`
 	}
 
 	// Construction and health of an unfinished position. How far the enemy is isn't known
@@ -480,10 +482,10 @@ export function createUI(root, game, {leave, endGame}) {
 			const owned = me.machines.filter(m => m.type === type).length
 			const limited = isLimited(me, type)
 			const title = limited ? `You can have ${def.most} of these` : amount > me.capacity ? 'Costs more than you can store. Build a storage facility first' : `${def.name}: ${ABOUT[type](def)}, ${def.power ? `uses ${def.power} power, ` : ''}takes ${def.w}×${def.h} tiles${def.stock ? `. ${def.stock} more of each vehicle can wait to be deployed` : ''}`
-			return tile(type, SHORT[type], `${cost(amount, me.materials < amount)}${def.power ? ` ⚡${def.power}` : ''}<br>${ABOUT[type](def)}`,
+			return tile(type, SHORT[type], `${cost(amount, me.materials < amount)}${def.power ? ` ${symbol('power')}${def.power}` : ''}<br>${ABOUT[type](def)}`,
 				{ui: 'tool', tool: {type: 'place', machine: type, turned: false}}, {off: limited || me.materials < amount, on: game.tool?.machine === type, title, badge: owned || ''})
 		}
-		return BUILD_GROUPS.map(([name, types]) => `<h3>${name}</h3><div class="wi-tiles three">${types.map(card).join('')}</div>`).join('')
+		return BUILD_GROUPS.map(([name, types]) => `<h3>${name}</h3><div class="wi-tiles ${types.length > 3 ? 'four' : 'three'}">${types.map(card).join('')}</div>`).join('')
 	}
 
 	function panel(view) {

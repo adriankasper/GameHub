@@ -1,11 +1,56 @@
+/* The look of field equipment: painted metal, bolts, stencil letters and warning stripes */
+@font-face {
+	font-family: 'Barlow Semi Condensed';
+	font-weight: 500;
+	font-display: swap;
+	src: url('./fonts/barlow-500.woff2') format('woff2');
+}
+
+@font-face {
+	font-family: 'Barlow Semi Condensed';
+	font-weight: 600;
+	font-display: swap;
+	src: url('./fonts/barlow-600.woff2') format('woff2');
+}
+
+@font-face {
+	font-family: 'Barlow Semi Condensed';
+	font-weight: 700;
+	font-display: swap;
+	src: url('./fonts/barlow-700.woff2') format('woff2');
+}
+
+@font-face {
+	font-family: 'Saira Stencil One';
+	font-display: swap;
+	src: url('./fonts/saira-stencil.woff2') format('woff2');
+}
+
 .wi-root {
+	--text: #f0ecd8;
+	--soft: #cbcdac;
+	--title: #f3e6b8;
+	--yellow: #ffd257;
+	--good: #9fd05a;
+	--bad: #ffa592;
+	--own-text: #a9d0ff;
+	--edge: #1b1e13;
+	--groove: #2b2f1f;
+	--light: #6d7350;
+	/* Sunken parts: the minimap, bars, graphs */
+	--screen: #161b15;
+	--metal: linear-gradient(170deg, #555b3f, #434930 45%, #3a402a);
+	--button: linear-gradient(#6a7150, #535a3d);
+	--stripes: repeating-linear-gradient(135deg, #f0bd2f 0 10px, #1c1a10 10px 20px);
+	--bolt: radial-gradient(circle at 40% 35%, #a5a988 0 1px, #6b7052 1.6px 2.4px, #23271a 3px, transparent 3.4px);
+	--stencil: 'Saira Stencil One', 'Barlow Semi Condensed', system-ui, sans-serif;
 	position: fixed;
 	inset: 0;
 	z-index: 10;
 	overflow: hidden;
 	background: #a9bcc4;
-	font: 14px system-ui, sans-serif;
-	color: #eef1e8;
+	font: 500 15px 'Barlow Semi Condensed', system-ui, sans-serif;
+	color: var(--text);
 	user-select: none;
 }
 
@@ -23,67 +68,125 @@
 	pointer-events: none;
 }
 
-.wi-top > *, .wi-side, .wi-left, .wi-map, .wi-panel, .wi-hint, .wi-modal {
-	background: #161b15e8;
-	border: 1px solid #3b4438;
-	border-radius: 8px;
+.wi-stats, .wi-hqs, .wi-side, .wi-left, .wi-map, .wi-panel, .wi-hint, .wi-modal, .wi-test, .wi-watchers, .wi-toasts div {
+	background:
+		var(--bolt) 3px 3px / 9px 9px no-repeat,
+		var(--bolt) calc(100% - 3px) 3px / 9px 9px no-repeat,
+		var(--bolt) 3px calc(100% - 3px) / 9px 9px no-repeat,
+		var(--bolt) calc(100% - 3px) calc(100% - 3px) / 9px 9px no-repeat,
+		var(--metal);
+	border: 2px solid var(--edge);
+	border-radius: 4px;
+	box-shadow: inset 0 1px 0 #8b9168, inset 1px 0 0 var(--light), inset 0 -2px 0 #2a2e1e, 0 3px 10px #0007;
 	pointer-events: auto;
 }
 
-.wi-ui button {
-	border: 1px solid #4d5849;
-	border-radius: 6px;
-	background: #2b3329;
+.wi-side, .wi-left, .wi-test, .wi-modal {
+	scrollbar-width: thin;
+	scrollbar-color: #8b9168 var(--groove);
+}
+
+.wi-ui button, .wi-volume, .wi-ui .wi-queue > *, .wi-chips span {
+	border: 1px solid #1f2316;
+	border-radius: 3px;
+	background: var(--button);
+	box-shadow: inset 0 1px 0 #949b72, 0 2px 0 #23271a;
 	color: inherit;
 	font: inherit;
+	font-weight: 600;
+}
+
+.wi-ui button {
 	padding: 6px 10px;
 	cursor: pointer;
 }
 
 .wi-ui button:hover {
-	background: #3a4537;
+	background: linear-gradient(#7a825d, #626a49);
+}
+
+.wi-ui button:active:not(:disabled) {
+	box-shadow: inset 0 2px 3px #0006;
+	transform: translateY(1px);
 }
 
 .wi-ui button:focus-visible {
-	outline: 2px solid #ffd94a;
+	outline: 2px solid #fff3c4;
 }
 
-.wi-ui button.on {
-	background: #2f5f9e;
-	border-color: #6ba4ee;
+.wi-ui button.on, .wi-ui .wi-queue > .on, .wi-chips span.on {
+	border-color: #3b2d06;
+	background: linear-gradient(#f6cb45, #dca521);
+	box-shadow: inset 0 1px 0 #ffe696, 0 2px 0 #59430a;
+	color: #211a06;
+}
+
+.wi-ui button.on:hover {
+	background: linear-gradient(#ffd95f, #e8b330);
 }
 
 .wi-ui button:disabled {
-	opacity: 0.45;
+	opacity: 0.5;
 	cursor: default;
-}
-
-.wi-ui button small b {
-	color: #ffd94a;
 }
 
 .wi-ui button small {
 	display: block;
-	color: #b9c2b1;
-	font-size: 12px;
+	color: var(--soft);
+	font-size: 13px;
+	font-weight: 500;
+}
+
+.wi-ui button small b {
+	color: var(--yellow);
+}
+
+.wi-ui button.on small, .wi-ui button.on small b, .wi-ui button.on .wi-cost {
+	color: #4d3d0c;
+}
+
+.wi-ui button.on .wi-cost.bad {
+	color: #8c1d10;
 }
 
 .wi-ui h3 {
-	margin: 0 0 6px;
-	font-size: 14px;
+	margin: 0 0 7px;
 	display: flex;
 	justify-content: space-between;
+	align-items: center;
 	gap: 10px;
+	color: var(--title);
+	font: 16px var(--stencil);
+	letter-spacing: 0.5px;
+	text-transform: uppercase;
+}
+
+.wi-ui h3 small, .wi-ui h3 button {
+	font: 600 13px 'Barlow Semi Condensed', system-ui, sans-serif;
+	letter-spacing: 0;
+	text-transform: none;
 }
 
 .wi-ui small {
-	color: #b9c2b1;
-	font-weight: normal;
+	color: var(--soft);
+	font-weight: 500;
 }
 
 .wi-ui p {
 	margin: 6px 0;
-	color: #d3dacb;
+	color: #dedcc0;
+}
+
+.wi-symbol {
+	flex: none;
+	width: 16px;
+	height: 16px;
+	vertical-align: -3px;
+	fill: none;
+	stroke: currentColor;
+	stroke-width: 2.2;
+	stroke-linecap: round;
+	stroke-linejoin: round;
 }
 
 .wi-top {
@@ -99,32 +202,52 @@
 
 .wi-stats, .wi-hqs {
 	display: flex;
+	align-items: center;
 	gap: 16px;
-	padding: 8px 14px;
+	min-height: 36px;
+	padding: 4px 18px;
+	box-sizing: border-box;
 	font-variant-numeric: tabular-nums;
 }
 
-.wi-stats .bad, .wi-ui p.bad {
-	color: #ff8a7d;
+.wi-hqs {
+	font: 17px var(--stencil);
+	letter-spacing: 0.5px;
+}
+
+.wi-hqs b {
+	font-weight: normal;
+}
+
+.wi-stats .wi-symbol, .wi-numbers .wi-symbol {
+	margin-right: 5px;
+	color: var(--yellow);
+}
+
+.wi-stats .bad, .wi-numbers .bad, .wi-stats .bad .wi-symbol, .wi-numbers .bad .wi-symbol, .wi-ui p.bad {
+	color: var(--bad);
 }
 
 .wi-me, .wi-score span {
-	color: #8ebcff;
+	color: var(--own-text);
 }
 
 .wi-foe, .wi-score .foe {
-	color: #ff8a7d;
+	color: var(--bad);
 }
 
 .wi-score time {
 	margin: 0 10px;
 }
 
-.wi-top .wi-exit {
+.wi-exit {
 	display: flex;
 	gap: 6px;
-	background: none;
-	border: 0;
+	pointer-events: auto;
+}
+
+.wi-exit button {
+	min-height: 34px;
 }
 
 /* The hub pads all inputs. On a slider that shifts the value away from the handle */
@@ -132,17 +255,14 @@
 	width: 90px;
 	margin: 0;
 	padding: 0;
-	accent-color: #6ba4ee;
+	accent-color: #f0bd2f;
 }
 
 .wi-volume {
 	display: flex;
 	align-items: center;
-	gap: 6px;
+	gap: 8px;
 	padding: 0 10px;
-	border: 1px solid #4d5849;
-	border-radius: 6px;
-	background: #2b3329;
 }
 
 .wi-side, .wi-left {
@@ -152,14 +272,16 @@
 	width: 264px;
 	max-height: calc(100% - 72px);
 	overflow-y: auto;
-	padding: 10px 12px;
+	padding: 13px 14px;
 	box-sizing: border-box;
 }
 
-.wi-side section + section, .wi-left section + section {
-	margin-top: 10px;
+/* A groove in the metal */
+.wi-side section + section, .wi-left section + section, .wi-test section + section {
+	margin-top: 11px;
 	padding-top: 10px;
-	border-top: 1px solid #3b4438;
+	border-top: 2px solid var(--groove);
+	box-shadow: inset 0 1px 0 var(--light);
 }
 
 .wi-icon {
@@ -181,15 +303,19 @@
 .wi-tiles {
 	display: grid;
 	grid-template-columns: 1fr 1fr;
-	gap: 6px;
+	gap: 7px 6px;
 }
 
 .wi-tiles.three {
 	grid-template-columns: repeat(3, 1fr);
 }
 
-.wi-tiles.three + h3 {
-	margin-top: 10px;
+.wi-tiles.four {
+	grid-template-columns: repeat(4, 1fr);
+}
+
+.wi-panel .wi-tiles + h3 {
+	margin-top: 12px;
 }
 
 .wi-ui .wi-tiles button {
@@ -205,8 +331,8 @@
 .wi-ui .wi-panel .wi-tiles button {
 	flex-direction: row;
 	gap: 6px;
-	padding: 4px 6px;
-	font-size: 13px;
+	padding: 4px 8px 4px 6px;
+	font-size: 14px;
 	text-align: left;
 }
 
@@ -219,16 +345,23 @@
 	filter: grayscale(0.8);
 }
 
+.wi-tiles .wi-symbol {
+	width: 12px;
+	height: 12px;
+	vertical-align: -1px;
+}
+
 .wi-badge {
 	position: absolute;
-	top: 4px;
-	right: 4px;
+	top: 3px;
+	right: 3px;
 	min-width: 20px;
-	padding: 1px 4px;
-	border-radius: 10px;
-	background: #ffd94a;
-	color: #1b2118;
+	padding: 1px 5px;
+	border-radius: 2px;
+	background: #1d2015;
+	color: var(--yellow);
 	font-size: 12px;
+	font-weight: 700;
 	text-align: center;
 	box-sizing: border-box;
 }
@@ -236,18 +369,16 @@
 /* On the picture, the name needs the room */
 .wi-panel .wi-badge {
 	right: auto;
-	left: 4px;
-	background: #4d5849;
-	color: inherit;
+	left: 3px;
 }
 
 .wi-cost {
-	color: #ffd94a;
-	font-weight: bold;
+	color: var(--yellow);
+	font-weight: 700;
 }
 
 .wi-cost.bad {
-	color: #ff8a7d;
+	color: var(--bad);
 }
 
 .wi-title {
@@ -271,12 +402,13 @@
 	width: 9px;
 	height: 9px;
 	border-radius: 50%;
-	background: #6b7467;
+	background: #7d8465;
+	box-shadow: 0 0 0 2px var(--edge);
 }
 
 .wi-lamp.working {
-	background: #5dff7a;
-	box-shadow: 0 0 6px #5dff7a;
+	background: #7dff6a;
+	box-shadow: 0 0 0 2px var(--edge), 0 0 8px 2px #7dff6a;
 }
 
 .wi-lamp.waiting {
@@ -290,21 +422,13 @@
 .wi-queue, .wi-list {
 	display: flex;
 	flex-wrap: wrap;
-	gap: 4px;
-	margin-top: 6px;
+	gap: 6px 4px;
+	margin-top: 8px;
 }
 
 .wi-ui .wi-queue > * {
 	position: relative;
 	padding: 5px 4px;
-	border: 1px solid #4d5849;
-	border-radius: 6px;
-	background: #2b3329;
-}
-
-.wi-ui .wi-queue > .on {
-	background: #2f5f9e;
-	border-color: #6ba4ee;
 }
 
 .wi-queue button b {
@@ -312,8 +436,9 @@
 	inset: 0;
 	display: none;
 	place-items: center;
-	border-radius: 5px;
+	border-radius: 2px;
 	background: #7c2b25d0;
+	color: #fff;
 	font-size: 18px;
 }
 
@@ -336,10 +461,7 @@
 	right: 10px;
 	bottom: 10px;
 	max-width: 250px;
-	padding: 6px 12px;
-	border: 1px solid #3b4438;
-	border-radius: 8px;
-	background: #161b15e8;
+	padding: 7px 16px;
 	box-sizing: border-box;
 	overflow-wrap: anywhere;
 }
@@ -350,7 +472,7 @@
 
 .wi-watchers small {
 	display: block;
-	font-size: 12px;
+	font-size: 13px;
 }
 
 .wi-summary {
@@ -361,33 +483,35 @@
 }
 
 .wi-summary td, .wi-summary th {
-	padding: 5px 8px;
-	border-bottom: 1px solid #2f382c;
+	padding: 4px 8px;
+	border-bottom: 1px solid var(--groove);
 	text-align: center;
 }
 
 .wi-summary td {
 	width: 27%;
-	font-size: 15px;
+	font-size: 16px;
 }
 
 .wi-summary th {
-	color: #b9c2b1;
-	font-weight: normal;
+	color: var(--soft);
+	font-weight: 500;
 }
 
 .wi-summary thead td {
-	font-weight: bold;
+	font: 17px var(--stencil);
+	letter-spacing: 0.5px;
 }
 
 .wi-summary .best {
-	color: #ffd94a;
-	font-weight: bold;
+	color: var(--yellow);
+	font-weight: 700;
 }
 
 .wi-summary .head th {
 	padding-top: 14px;
-	color: #eef1e8;
+	color: var(--title);
+	font-weight: 600;
 }
 
 .wi-summary .wi-icon {
@@ -398,43 +522,73 @@
 	display: flex;
 	flex-wrap: wrap;
 	align-items: center;
-	gap: 6px;
-}
-
-.wi-side .wi-row button {
-	flex: 1;
+	gap: 7px 6px;
 }
 
 .wi-chips {
-	margin: 6px 0;
-	gap: 4px;
+	margin: 8px 0;
+	gap: 6px 4px;
 }
 
 .wi-ui .wi-chips button {
 	padding: 2px 7px;
-	font-size: 12px;
+	font-size: 13px;
+}
+
+.wi-chips .wi-symbol {
+	width: 13px;
+	height: 13px;
+	margin-right: 4px;
+	vertical-align: -2px;
+}
+
+/* Orders: a drawing above the name, the key in the corner */
+.wi-ui .wi-orders button {
+	position: relative;
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	gap: 3px;
+	min-width: 66px;
+	padding: 7px 9px 5px;
+	font-size: 14px;
+	line-height: 1.15;
+}
+
+.wi-orders .wi-symbol {
+	width: 22px;
+	height: 22px;
+}
+
+.wi-ui .wi-orders small {
+	position: absolute;
+	top: 3px;
+	right: 5px;
+	font-size: 11px;
+	font-weight: 600;
 }
 
 .wi-meter {
-	height: 6px;
-	margin: 6px 0;
-	border-radius: 3px;
-	background: #0b0e0a;
+	height: 9px;
+	margin: 7px 0;
+	border-radius: 1px;
+	background: #191c12;
+	box-shadow: inset 0 1px 3px #000, 0 1px 0 var(--light);
 	overflow: hidden;
 }
 
 .wi-meter i {
 	display: block;
 	height: 100%;
-	background: #6fdc7c;
+	background: repeating-linear-gradient(90deg, #9fd05a 0 7px, #86b545 7px 8px);
 }
 
 .wi-meter.build i {
-	background: #f2c230;
+	background: repeating-linear-gradient(135deg, #f0bd2f 0 6px, #8f6c14 6px 12px);
 }
 
 .wi-meter.foe i {
-	background: #ff6b5e;
+	background: repeating-linear-gradient(90deg, #f0654f 0 7px, #cf4f3b 7px 8px);
 }
 
 .wi-bars {
@@ -442,27 +596,28 @@
 	grid-template-columns: auto 1fr auto;
 	align-items: center;
 	column-gap: 10px;
-	font-size: 13px;
+	font-size: 14px;
 }
 
 .wi-map {
 	position: absolute;
 	left: 10px;
 	bottom: 10px;
-	padding: 6px;
+	padding: 13px;
 }
 
 .wi-map canvas {
 	width: 264px;
 	height: 154px;
-	border-radius: 4px;
+	background: var(--screen);
+	box-shadow: 0 0 0 2px var(--edge), 0 0 0 3px #7d8360;
 	cursor: pointer;
 }
 
 .wi-map div {
 	display: flex;
 	gap: 6px;
-	margin-top: 6px;
+	margin-top: 10px;
 }
 
 .wi-map button {
@@ -472,23 +627,34 @@
 
 .wi-panel {
 	position: absolute;
-	left: 300px;
+	left: 314px;
 	right: 286px;
 	bottom: 10px;
 	width: fit-content;
-	max-width: 680px;
+	max-width: 760px;
 	margin: 0 auto;
-	padding: 10px 14px;
+	padding: 13px 16px;
 	box-sizing: border-box;
 }
 
+/* Warning stripes at the left edge */
 .wi-hint {
 	position: absolute;
 	top: 62px;
 	left: 50%;
 	transform: translateX(-50%);
-	padding: 8px 14px;
+	padding: 8px 18px 8px 36px;
+	font-weight: 600;
 	pointer-events: none;
+}
+
+.wi-hint::before {
+	content: '';
+	position: absolute;
+	inset: 0 auto 0 0;
+	width: 22px;
+	background: var(--stripes);
+	border-right: 2px solid var(--edge);
 }
 
 .wi-toasts {
@@ -501,42 +667,73 @@
 }
 
 .wi-toasts div {
-	padding: 6px 12px;
-	border-radius: 6px;
-	background: #161b15e8;
-	border-left: 4px solid #6fdc7c;
+	padding: 6px 16px 6px 14px;
+	border-left: 6px solid var(--good);
+	font-weight: 600;
+	pointer-events: none;
 }
 
 .wi-toasts .bad {
-	border-color: #ff6b5e;
+	border-left-color: #f0553f;
 }
 
+/* Below the numbers at the top, they stay readable */
 .wi-modal {
 	position: absolute;
-	top: 50%;
+	top: calc(50% + 26px);
 	left: 50%;
 	transform: translate(-50%, -50%);
-	width: min(560px, calc(100% - 40px));
-	max-height: calc(100% - 40px);
+	width: min(580px, calc(100% - 40px));
+	max-height: calc(100% - 72px);
 	overflow-y: auto;
-	padding: 18px 24px;
+	padding: 0 28px 20px;
 	box-sizing: border-box;
-	background: #161b15;
+	/* No single words left over on the last line */
+	text-wrap: pretty;
+}
+
+.wi-modal::before, .wi-test::before {
+	content: '';
+	position: sticky;
+	top: 0;
+	z-index: 1;
+	display: block;
+	height: 12px;
+	margin: 0 -28px 16px;
+	background: var(--stripes);
+	border-bottom: 2px solid var(--edge);
 }
 
 .wi-modal h2 {
 	margin: 0 0 8px;
+	color: var(--title);
+	font: 28px var(--stencil);
+	letter-spacing: 1px;
+	text-transform: uppercase;
+}
+
+.wi-modal > h3 {
+	margin-top: 16px;
 }
 
 .wi-opponents {
 	display: grid;
-	gap: 8px;
-	margin-top: 14px;
+	grid-template-columns: 1fr 1fr;
+	gap: 9px 8px;
+	margin-top: 12px;
 }
 
 .wi-ui .wi-opponents button {
 	padding: 10px 14px;
+	font: 19px var(--stencil);
+	letter-spacing: 0.5px;
 	text-align: left;
+}
+
+.wi-ui .wi-opponents small {
+	margin-top: 2px;
+	font: 500 14px 'Barlow Semi Condensed', system-ui, sans-serif;
+	letter-spacing: 0;
 }
 
 .wi-option {
@@ -547,10 +744,25 @@
 	cursor: pointer;
 }
 
-.wi-option input {
-	width: 18px;
-	height: 18px;
-	margin: 0;
+.wi-ui .wi-option input {
+	appearance: none;
+	flex: none;
+	width: 22px;
+	height: 22px;
+	border: 1px solid #1f2316;
+	border-radius: 3px;
+	background: #191c12;
+	box-shadow: inset 0 1px 3px #000, 0 1px 0 var(--light);
+	cursor: pointer;
+}
+
+.wi-ui .wi-option input:checked {
+	background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23211a06' stroke-width='4'%3E%3Cpath d='M5 12l5 5 9-10'/%3E%3C/svg%3E") center / 18px no-repeat, linear-gradient(#f6cb45, #dca521);
+	box-shadow: inset 0 1px 0 #ffe696;
+}
+
+.wi-ui .wi-option input:focus-visible {
+	outline: 2px solid #fff3c4;
 }
 
 .wi-option small {
@@ -576,8 +788,20 @@
 	font-variant-numeric: tabular-nums;
 }
 
+.wi-modal ul {
+	padding-left: 20px;
+}
+
 .wi-modal li {
 	margin: 6px 0;
+}
+
+.wi-modal li::marker {
+	color: var(--yellow);
+}
+
+.wi-modal li b {
+	color: var(--title);
 }
 
 .wi-select {
@@ -594,9 +818,11 @@
 /* Only keeps the score in the middle, as far as there is room */
 .spectator .wi-stats {
 	visibility: hidden;
-	flex: 0 1 260px;
+	flex: 0 1 350px;
 	min-width: 0;
 	height: 0;
+	min-height: 0;
+	padding-block: 0;
 	overflow: hidden;
 }
 
@@ -608,7 +834,7 @@
 	display: block;
 	left: 10px;
 	right: auto;
-	max-height: calc(100% - 310px);
+	max-height: calc(100% - 325px);
 }
 
 /* Between the two players' panels */
@@ -620,37 +846,38 @@
 }
 
 .wi-ui .own h3 {
-	color: #8ebcff;
+	color: var(--own-text);
 }
 
 .wi-ui .foe h3 {
-	color: #ff8a7d;
+	color: var(--bad);
+}
+
+/* Names are written the way their players wrote them */
+.wi-ui .own h3, .wi-ui .foe h3 {
+	text-transform: none;
 }
 
 .wi-numbers {
 	display: grid;
-	gap: 2px;
+	gap: 3px;
 	font-variant-numeric: tabular-nums;
-}
-
-.wi-numbers .bad {
-	color: #ff8a7d;
 }
 
 .wi-chips span {
 	padding: 2px 7px;
-	border-radius: 6px;
-	background: #2b3329;
-	font-size: 12px;
+	font-size: 13px;
 }
 
-.wi-chips span.on {
-	background: #2f5f9e;
+@media (max-width: 1240px) {
+	.wi-tiles.four {
+		grid-template-columns: repeat(3, 1fr);
+	}
 }
 
 @media (max-width: 980px) {
 	.wi-panel {
-		left: 300px;
+		left: 314px;
 		right: 10px;
 	}
 
@@ -670,6 +897,7 @@
 	grid-template-columns: 1fr auto;
 	align-items: center;
 	gap: 8px 16px;
+	font-weight: 600;
 }
 
 .wi-settings small {
@@ -691,35 +919,46 @@
 	position: absolute;
 	top: 62px;
 	left: 10px;
-	width: 278px;
-	max-height: calc(100% - 290px);
+	width: 294px;
+	max-height: calc(100% - 305px);
 	overflow-y: auto;
-	scrollbar-width: thin;
-	padding: 8px 12px;
+	padding: 0 14px 10px;
 	box-sizing: border-box;
-	background: #161b15e8;
-	border: 1px solid #a8842c;
-	border-radius: 8px;
-	pointer-events: auto;
+}
+
+.wi-test::before {
+	height: 7px;
+	margin: 0 -14px 8px;
 }
 
 .wi-test section + section {
-	margin-top: 6px;
-	padding-top: 6px;
-	border-top: 1px solid #3b4438;
+	margin-top: 8px;
+	padding-top: 7px;
+}
+
+.wi-test h3 {
+	margin-bottom: 4px;
+}
+
+.wi-test .wi-chips {
+	margin: 5px 0;
 }
 
 .wi-ui .wi-test button {
 	padding: 1px 7px;
-	font-size: 12px;
+	font-size: 13px;
+}
+
+.wi-ui .wi-test .wi-symbol {
+	margin: 0;
 }
 
 .wi-mods {
 	display: grid;
 	grid-template-columns: 1fr 58px 58px;
 	align-items: center;
-	gap: 2px 4px;
-	font-size: 13px;
+	gap: 4px;
+	font-size: 14px;
 }
 
 .wi-mods b {
@@ -732,12 +971,13 @@
 .wi-spawn {
 	display: grid;
 	grid-template-columns: repeat(6, 1fr);
-	gap: 4px;
-	margin-top: 4px;
+	gap: 5px 4px;
+	margin-top: 5px;
 }
 
 .wi-spawn + .wi-spawn {
 	grid-template-columns: repeat(4, 1fr);
+	margin-top: 6px;
 }
 
 .wi-ui .wi-spawn button {
@@ -745,7 +985,7 @@
 }
 
 .testing .wi-toasts {
-	left: 298px;
+	left: 314px;
 }
 
 .wi-mods > small {
@@ -758,20 +998,21 @@
 	gap: 2px;
 }
 
-.wi-amount {
-	width: 50px;
-	padding: 0 4px;
-	border: 1px solid #4d5849;
-	border-radius: 4px;
-	background: #0f130e;
+.wi-ui .wi-amount {
+	width: 56px;
+	padding: 1px 5px;
+	border: 1px solid #1f2316;
+	border-radius: 2px;
+	background: #191c12;
+	box-shadow: inset 0 1px 3px #000, 0 1px 0 var(--light);
 	color: inherit;
 	font: inherit;
-	font-size: 12px;
+	font-size: 13px;
 }
 
 /* Graphs after the match. Blue and red a little deeper than elsewhere, to tell the thin lines apart */
 .wi-modal.wide {
-	width: min(800px, calc(100% - 40px));
+	width: min(820px, calc(100% - 40px));
 }
 
 .wi-graphs {
@@ -789,23 +1030,28 @@
 
 .wi-graphs time {
 	margin-left: auto;
-	color: #b9c2b1;
+	color: var(--soft);
 }
 
 .wi-graphs > div {
 	display: grid;
 	grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
-	gap: 12px 20px;
+	gap: 12px;
 }
 
+/* Small screens set into the metal */
 .wi-graphs figure {
 	margin: 0;
+	padding: 7px 12px 5px 10px;
+	border-radius: 2px;
+	background: var(--screen);
+	box-shadow: inset 0 1px 4px #000, 0 0 0 2px var(--edge), 0 0 0 3px #7d8360;
 }
 
 .wi-graphs figcaption {
 	display: flex;
 	justify-content: space-between;
-	font-size: 13px;
+	font-size: 14px;
 }
 
 .wi-graphs i {
@@ -817,8 +1063,11 @@
 	vertical-align: middle;
 }
 
+/* The legend stands on the metal, where these two are harder to see */
 .wi-graphs p i {
+	height: 6px;
 	margin-left: 0;
+	box-shadow: 0 0 0 2px var(--screen);
 }
 
 .wi-graphs i.own {
@@ -861,7 +1110,7 @@
 }
 
 .wi-graphs circle {
-	stroke: #161b15;
+	stroke: var(--screen);
 	stroke-width: 2;
 }
 
@@ -879,5 +1128,5 @@
 
 .wi-graphs text {
 	fill: #9aa392;
-	font-size: 10px;
+	font-size: 11px;
 }

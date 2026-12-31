@@ -18,7 +18,7 @@ function draw() {
 	const camera = new THREE.PerspectiveCamera(26, WIDTH / HEIGHT, 0.1, 200)
 	const placed = [...Object.keys(VEHICLES), ...Object.keys(STRUCTURES)]
 	const things = [
-		...placed.map(type => [`i-${type}`, model(type, true).group]),
+		...[...placed, 'hq'].map(type => [`i-${type}`, model(type, true).group]),
 		// The enemy's, for the testing menu
 		...placed.map(type => [`foe.i-${type}`, model(type, false).group]),
 		...Object.entries(MACHINES).map(([type, {w, h}]) => [`i-${type}`, machineModel(type, w * FACTORY.cell, h * FACTORY.cell)])
