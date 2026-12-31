@@ -1,8 +1,10 @@
 // Puts the screen together: takes views from the host, sends actions back
 import {CELLS} from '../sim/grid.js'
+import {readRow} from '../sim/land.js'
 import {AI, MAP, VEHICLES} from '../data.js'
 import {FACTORY_VIEW, createScene, facing} from './scene.js'
 import {createActors} from './actors.js'
+import {createBases} from './base.js'
 import {createFog} from './fog.js'
 import {createInput} from './input.js'
 import {createMinimap} from './minimap.js'
@@ -58,11 +60,15 @@ export function mount(el, {state, players, spectators, selfId, send, leave, endG
 	showWatchers(spectators)
 
 	const world = createScene(root, side)
+	const bases = createBases(world.scene, side)
 	const actors = createActors(world, side)
 	const sound = createSound(world)
 	ui.useSound(sound)
 	const fog = createFog()
 	const known = new Array(CELLS).fill(0)
+	// The same and a little beyond, so the ground doesn't change once it is uncovered
+	const land = new Array(CELLS).fill(0)
+	const roads = new Map()
 	const minimap = createMinimap(ui.map, side, fog.canvas, (x, z) => world.goTo(x, z))
 	let seenEvents = 0
 	let alert = null
@@ -158,6 +164,8 @@ export function mount(el, {state, players, spectators, selfId, send, leave, endG
 		if (rematch) {
 			// A rematch is a new map
 			known.fill(0)
+			land.fill(0)
+			roads.clear()
 			fog.reset()
 			actors.reset()
 			game.selection.clear()
@@ -180,13 +188,19 @@ export function mount(el, {state, players, spectators, selfId, send, leave, endG
 			opening()
 		}
 		for (const [r, row] of Object.entries(next.terrain)) {
-			for (let c = 0; c < MAP.cols; c++) {
+			readRow(row, (c, type, below) => {
 				const i = r * MAP.cols + c
-				if (known[i] !== +row[c]) {
-					known[i] = +row[c]
+				if (known[i] !== type || land[i] !== below) {
+					known[i] = type
+					land[i] = below
 					dirty = true
 				}
-			}
+			})
+		}
+		for (const point of next.roads) {
+			const key = point.length > 2 ? `${point[0]},${point[1]}` : `crossing ${point}`
+			dirty ||= !roads.has(key)
+			roads.set(key, point)
 		}
 		const alive = new Set([...next.units, ...next.sites, ...next.hqs, ...game.factories().flatMap(f => f.me.machines)].map(o => o.id))
 		game.selection.forEach(id => alive.has(id) || game.selection.delete(id))
@@ -228,13 +242,14 @@ export function mount(el, {state, players, spectators, selfId, send, leave, endG
 		sinceMap += dt
 		// Exploring changes the ground all the time, a few redraws a second are enough
 		if (dirty && sinceTerrain > 0.3) {
-			world.setTerrain(known)
+			world.setTerrain(known, land, roads)
 			dirty = false
 			sinceTerrain = 0
 			minimap.setTerrain(known)
 		}
 		input.draw(dt)
 		actors.draw(dt)
+		bases.draw(dt)
 		if (sinceMap > 0.05) {
 			if (fog.draw(known, sinceMap, game.view.winner !== null)) {
 				world.setFog(fog.cover)

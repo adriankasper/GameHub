@@ -1,7 +1,6 @@
 // Gravel roads with tyre tracks: strips that follow the middle lines of the roads
 import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js'
-import {ROAD, clamp} from '../sim/grid.js'
-import {roadLines} from './roadlines.js'
+import {clamp} from '../sim/grid.js'
 import {tileNoise} from './noise.js'
 
 // The strip is a little wider than the road, for the loose stones beside it. Length: until the texture repeats
@@ -13,6 +12,8 @@ const TRACK = 1.05
 const TYRE = 0.34
 // Strips fade in where they begin
 const FADE = 3
+// Into how many pieces the curve between two points is cut
+const CUTS = 4
 
 const mix = (a, b, k) => a.map((v, i) => v + (b[i] - v) * k)
 const step = (a, b, v) => {
@@ -99,26 +100,34 @@ function shape(corners, faces) {
 	return g
 }
 
-function strips(lines) {
+// Each stretch depends on nothing but its two ends. So it looks the same however much of the road is explored
+function strips(points) {
 	const corners = []
 	const faces = []
-	for (const line of lines) {
-		const lengths = [0]
-		for (let i = 1; i < line.length; i++) {
-			lengths.push(lengths[i - 1] + Math.hypot(line[i][0] - line[i - 1][0], line[i][1] - line[i - 1][1]))
+	for (const [line, number, angle, length, left, x, z] of points.values()) {
+		const next = points.get(`${line},${number + 1}`)
+		if (!next) {
+			continue
 		}
-		const whole = lengths.at(-1)
-		line.forEach(([x, z], i) => {
-			const [a, b] = [line[Math.max(0, i - 1)], line[Math.min(line.length - 1, i + 1)]]
-			const d = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1
-			const [px, pz] = [-(b[1] - a[1]) / d * WIDE / 2, (b[0] - a[0]) / d * WIDE / 2]
-			const solid = clamp(Math.min(lengths[i], whole - lengths[i]) / FADE, 0, 1)
+		const [, , angle2, length2, left2, x2, z2] = next
+		const reach = Math.hypot(x2 - x, z2 - z)
+		const [ax, az, bx, bz] = [Math.cos(angle) * reach, Math.sin(angle) * reach, Math.cos(angle2) * reach, Math.sin(angle2) * reach]
+		for (let i = 0; i <= CUTS; i++) {
+			const t = i / CUTS
+			// A curve through both ends that leaves and arrives in the right direction
+			const at = (p, a, q, b) => (2 * t ** 3 - 3 * t * t + 1) * p + (t ** 3 - 2 * t * t + t) * a + (3 * t * t - 2 * t ** 3) * q + (t ** 3 - t * t) * b
+			const way = (p, a, q, b) => (6 * t * t - 6 * t) * (p - q) + (3 * t * t - 4 * t + 1) * a + (3 * t * t - 2 * t) * b
+			const [px, pz, dx, dz] = [at(x, ax, x2, bx), at(z, az, z2, bz), way(x, ax, x2, bx), way(z, az, z2, bz)]
+			const d = Math.hypot(dx, dz) || 1
+			const [sx, sz] = [-dz / d * WIDE / 2, dx / d * WIDE / 2]
+			const along = length + (length2 - length) * t
+			const solid = clamp(Math.min(along, left + (left2 - left) * t) / FADE, 0, 1)
 			if (i) {
 				const n = corners.length
 				faces.push(n - 2, n - 1, n, n - 1, n + 1, n)
 			}
-			corners.push([x - px, z - pz, 0, lengths[i] / LONG, solid], [x + px, z + pz, 1, lengths[i] / LONG, solid])
-		})
+			corners.push([px - sx, pz - sz, 0, along / LONG, solid], [px + sx, pz + sz, 1, along / LONG, solid])
+		}
 	}
 	return shape(corners, faces)
 }
@@ -161,17 +170,12 @@ export function createRoads(scene) {
 		scene.add(mesh)
 		return mesh
 	})
-	let drawn = ''
 
 	return {
-		setTerrain(known) {
-			const now = known.reduce((all, type, i) => type === ROAD + 1 ? all + i + ' ' : all, '')
-			if (now === drawn) {
-				return
-			}
-			drawn = now
-			const {lines, crossings} = roadLines(known)
-			for (const [mesh, geometry] of [[ground, patches(crossings)], [tracks, strips(lines)]]) {
+		// Points of roads by line and number, and crossings, see roadPoints in sim/roadlines.js
+		setPoints(points) {
+			const crossings = [...points.values()].filter(p => p.length === 2)
+			for (const [mesh, geometry] of [[ground, patches(crossings)], [tracks, strips(new Map([...points].filter(([, p]) => p.length > 2)))]]) {
 				mesh.geometry.dispose()
 				mesh.geometry = geometry
 			}

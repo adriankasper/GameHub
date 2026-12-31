@@ -2,6 +2,7 @@
 import {AI, HQ, HQ_X, MACHINES, RULES, VEHICLES, STRUCTURES} from '../data.js'
 import {CELLS, cellAt, cellX, cellZ, inside} from './grid.js'
 import {generateMap} from './map.js'
+import {roadPoints} from './roadlines.js'
 import {nearestFree} from './path.js'
 import {updateVision} from './vision.js'
 import {findEnemy, gap, stepShells} from './combat.js'
@@ -31,6 +32,7 @@ export function createState(seats = [], seed = Math.floor(Math.random() * 1e9)) 
 		votes: [],
 		terrain: map.terrain,
 		blocked: map.blocked,
+		roads: roadPoints(map.terrain),
 		hqs: [0, 1].map(owner => ({
 			id: `hq${owner}`, owner, x: owner ? HQ_X : -HQ_X, z: 0, hp: HQ.hp, seen: [owner === 0, owner === 1], hitBy: null, hitAt: -99,
 			reload: 0, aim: 0, target: null

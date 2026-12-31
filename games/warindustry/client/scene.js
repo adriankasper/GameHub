@@ -65,21 +65,15 @@ export function createScene(root, side) {
 	const ground = createGround(scene)
 	const roads = createRoads(scene)
 
-	// Both compounds are walled. A player sees the enemy's as a closed block, whatever is inside
+	// The factory floors, base.js builds the walls around them. A player never sees what is inside the enemy's
 	const wall = new THREE.MeshLambertMaterial({color: 0x6d7068})
 	const concrete = new THREE.MeshLambertMaterial({color: 0x8d9088})
-	const long = FACTORY.cols * FACTORY.cell + 2
-	const deep = FACTORY.rows * FACTORY.cell + 2
+	const long = FACTORY.cols * FACTORY.cell + 3
+	const deep = FACTORY.rows * FACTORY.cell + 3
 	const compounds = []
 	for (const f of [-1, 1]) {
 		const owner = f < 0 ? 0 : 1
 		const floor = flat(deep, long, wall, f * FACTORY_X, 0, 0)
-		for (const [w, d, x, z] of [[deep + 1, 0.8, 0, long / 2], [deep + 1, 0.8, 0, -long / 2], [0.8, long, deep / 2, 0], [0.8, long, -deep / 2, 0]]) {
-			const m = new THREE.Mesh(new THREE.BoxGeometry(w, 2.4, d), wall)
-			m.position.set(f * FACTORY_X + x, 1.2, z)
-			m.castShadow = true
-			scene.add(m)
-		}
 		const points = []
 		for (let x = 0; x <= FACTORY.cols; x++) {
 			const a = factoryToWorld(owner, x, 0)
@@ -180,9 +174,10 @@ export function createScene(root, side) {
 			}
 			return {x: (point.x + 1) / 2 * innerWidth, y: (1 - point.y) / 2 * innerHeight}
 		},
-		setTerrain(known) {
-			ground.setTerrain(known)
-			roads.setTerrain(known)
+		// land: like known, but reaching a little further. points: see roadPoints in sim/roadlines.js
+		setTerrain(known, land, points) {
+			ground.setTerrain(land)
+			roads.setPoints(points)
 			plantTrees(known)
 		},
 		// Directions are as seen on the screen

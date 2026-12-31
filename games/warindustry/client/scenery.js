@@ -3,8 +3,8 @@ import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.m
 import {DEPTH, WIDTH, clamp} from '../sim/grid.js'
 
 const SIZE = {x: 2000, z: 1800}
-// Level ground around the map and the factories next to it
-const FLAT = {x: 42, z: 18}
+// Level ground around the map and the bases next to it
+const FLAT = {x: 78, z: 18}
 
 const smooth = t => t * t * (3 - 2 * t)
 const hash = (x, z) => ((Math.sin(x * 127.1 + z * 311.7) * 43758.5453) % 1 + 1) % 1

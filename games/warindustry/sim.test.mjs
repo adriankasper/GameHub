@@ -8,9 +8,17 @@ import {flightPath} from './sim/flights.js'
 import {createAI, think} from './sim/ai.js'
 import {updateVision} from './sim/vision.js'
 import {CELLS, FIELD, FOREST, LAKE, angleTo, cellAt} from './sim/grid.js'
+import {MARGIN, readRow} from './sim/land.js'
 import {AI, HQ, MACHINES, RULES, STRUCTURES, VEHICLES} from './data.js'
 
 const PLAYERS = [{id: 'a'}, {id: 'b'}]
+
+// What a view says about one row of the map. below: also the hidden edge beyond the explored land
+function rowOf({terrain}, r, below = false) {
+	const cells = []
+	readRow(terrain[r], (c, known, land) => cells[c] = below ? land : known)
+	return cells
+}
 
 // The three free machines next to each other
 function placeFree(state, id) {
@@ -141,7 +149,7 @@ test('nothing hidden is sent to the other player', () => {
 	assert.ok(view(state, 'a').sites.length < 9)
 	assert.ok(!('blocked' in view(state, 'a')) && !('players' in view(state, 'a')))
 	// The unexplored half of the map stays unknown
-	assert.equal(view(state, 'a').terrain[70][220], '0')
+	assert.equal(rowOf(view(state, 'a'), 70)[220], 0)
 })
 
 test('a position out of sight stays the way it was last seen', () => {
@@ -387,8 +395,8 @@ test('spectators see both sides', () => {
 	assert.equal(seen.factories[1].ready[0].type, 'tank')
 	assert.deepEqual(seen.hqs.map(h => h.hp), [HQ.hp, HQ.hp])
 	// Both players' land, but nothing that neither has explored
-	const {terrain} = view(state, 'someone')
-	assert.ok(terrain[70][15] !== '0' && terrain[70][225] !== '0' && terrain[5][120] === '0')
+	const land = view(state, 'someone')
+	assert.ok(rowOf(land, 70)[15] && rowOf(land, 70)[225] && !rowOf(land, 5)[120])
 	assert.ok(!('factories' in view(state, 'a')))
 })
 
@@ -397,12 +405,42 @@ test('a late spectator gets all discovered land at once', () => {
 	order(state, 'a', state.units.filter(u => u.owner === 0), 'retreat', {x: 0, z: 0})
 	run(state, 40)
 	const [a, b] = state.players
-	const {terrain} = view(state, 'late')
-	const seen = Object.values(terrain).join('')
+	const land = view(state, 'late')
+	const seen = Object.keys(land.terrain).flatMap(r => rowOf(land, r))
 	assert.equal(seen.length, CELLS)
 	for (let i = 0; i < CELLS; i++) {
-		assert.equal(seen[i] !== '0', !!(a.known[i] || b.known[i]))
+		assert.equal(!!seen[i], !!(a.known[i] || b.known[i]))
 	}
+})
+
+test('uncovered land keeps its shape: its surroundings are known in advance, and nothing beyond them', () => {
+	const state = createState(['a', 'b'], 3)
+	const jeeps = state.units.filter(u => u.owner === 0)
+	order(state, 'a', jeeps, 'retreat', {x: -100, z: 0})
+	const {known} = state.players[0]
+	// Put together from every view, like a player's browser does
+	const land = []
+	const roads = new Map()
+	for (let step = 0; step < 100; step++) {
+		run(state, 0.1)
+		const seen = view(state, 'a')
+		Object.keys(seen.terrain).forEach(r => land[r] = rowOf(seen, r, true))
+		seen.roads.forEach(p => roads.set(p.join(), p))
+		for (let r = 0; r < 140; r += 3) {
+			for (let c = 0; c < 240; c++) {
+				let near = false
+				for (let y = Math.max(0, r - MARGIN); y <= Math.min(139, r + MARGIN); y++) {
+					for (let x = Math.max(0, c - MARGIN); x <= Math.min(239, c + MARGIN); x++) {
+						near ||= !!known[y * 240 + x]
+					}
+				}
+				assert.equal(land[r][c], near ? state.terrain[r * 240 + c] + 1 : 0)
+			}
+		}
+	}
+	const reached = p => land[Math.floor((p.at(-1) + 140) / 2)][Math.floor((p.at(-2) + 240) / 2)]
+	assert.deepEqual([...roads.keys()].sort(), [...new Set(state.roads.filter(reached).map(p => p.join()))].sort())
+	assert.ok(roads.size > 10 && roads.size < state.roads.length / 2)
 })
 
 test('uneven timers never leave rows of land out', () => {
@@ -963,7 +1001,7 @@ test('when the match is over everyone sees everything', () => {
 	state.winner = 1
 	for (const id of ['a', 'b', 'someone']) {
 		const seen = view(state, id)
-		assert.ok(!Object.values(seen.terrain).join('').includes('0'))
+		assert.ok(Object.keys(seen.terrain).every(r => rowOf(seen, r).every(Boolean)))
 		assert.equal(seen.units.length, state.units.length)
 		assert.equal(seen.factories[1].machines.length, 3)
 		assert.equal(seen.stats.length, 2)

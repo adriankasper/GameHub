@@ -1,6 +1,7 @@
-// Finds the middle lines of the roads in the cells of the map, so they can be drawn as curves instead of squares
+// Finds the middle lines of the roads in the cells of the map, so they can be drawn as curves instead of squares.
+// Done once for the whole map: worked out from the explored part alone, roads would move around while exploring
 import {MAP} from '../data.js'
-import {CELLS, ROAD, cellAt, cellX, cellZ, eachCellNear} from '../sim/grid.js'
+import {CELLS, ROAD, cellX, cellZ} from './grid.js'
 
 const {cols, rows, cell} = MAP
 // Around a cell, clockwise from above
@@ -11,12 +12,12 @@ const SMOOTH = 6
 const STUB = 3
 // Two roads are one if they meet at least this straight, as the cosine of the turn
 const STRAIGHT = 0.5
-// Where the explored part ends, roads go on this far under the fog, so nobody sees them stop
-const ONWARD = 12
+// Metres between the points that are sent to the players
+const APART = 6
 
 // Roads are two cells wide, so their middle is wherever four road cells meet
-function findMiddles(known) {
-	const road = i => known[i] === ROAD + 1
+function findMiddles(terrain) {
+	const road = i => terrain[i] === ROAD
 	const mask = new Uint8Array(CELLS)
 	for (let i = 0; i < CELLS - cols; i++) {
 		// The outermost cells are left out, so neighbours always exist
@@ -136,9 +137,9 @@ function smooth(points) {
 	})
 }
 
-// known: what a player knows of each cell. Returns lines as lists of [x, z], and the places where they meet
-export function roadLines(known) {
-	const mask = findMiddles(known)
+// Returns lines as lists of [x, z], and the places where they meet
+export function roadLines(terrain) {
+	const mask = findMiddles(terrain)
 	const lines = join(trace(mask, thin(mask)))
 	const at = i => [cellX(i) + cell / 2, cellZ(i) + cell / 2]
 	const smoothed = lines.map(line => smooth(smooth(line.map(at))))
@@ -159,17 +160,35 @@ export function roadLines(known) {
 			crossings.push(spot)
 		}
 	}
-	for (const line of smoothed) {
-		for (const add of ['unshift', 'push']) {
-			const from = add === 'push' ? line : [...line].reverse()
-			const [end, back] = [from.at(-1), from.at(-Math.min(6, from.length))]
-			let edge = false
-			eachCellNear(...end, 5, i => edge ||= !known[i])
-			const d = Math.hypot(end[0] - back[0], end[1] - back[1])
-			for (let n = cell; edge && d && n <= ONWARD; n += cell) {
-				line[add]([end[0] + (end[0] - back[0]) / d * n, end[1] + (end[1] - back[1]) / d * n])
-			}
-		}
-	}
 	return {lines: smoothed, crossings}
+}
+
+// Adding 0 turns -0 into 0, which JSON can't tell apart
+const short = n => Math.round(n * 100) / 100 + 0
+
+// Everything needed to draw the roads, in pieces that make sense on their own:
+// [line, number, angle, metres from its start, metres to its end, x, z] for points along a road and [x, z] for crossings
+export function roadPoints(terrain) {
+	const {lines, crossings} = roadLines(terrain)
+	const points = lines.flatMap((line, n) => {
+		const lengths = [0]
+		for (let i = 1; i < line.length; i++) {
+			lengths.push(lengths[i - 1] + Math.hypot(line[i][0] - line[i - 1][0], line[i][1] - line[i - 1][1]))
+		}
+		const whole = lengths.at(-1)
+		const parts = Math.max(1, Math.round(whole / APART))
+		return Array.from({length: parts + 1}, (_, k) => {
+			const length = whole * k / parts
+			const i = Math.max(1, lengths.findIndex(l => l >= length - 1e-6))
+			const [a, b] = [line[i - 1], line[i]]
+			const share = (length - lengths[i - 1]) / (lengths[i] - lengths[i - 1] || 1)
+			const [before, after] = [line[Math.max(0, i - 2)], line[Math.min(line.length - 1, i + 1)]]
+			// How far a road goes on is nobody's business until it's explored
+			const left = Math.min(whole - length, APART * 1.5)
+			return [n, k, Math.atan2(after[1] - before[1], after[0] - before[0]), length, left, a[0] + (b[0] - a[0]) * share, a[1] + (b[1] - a[1]) * share].map(short)
+		})
+	})
+	// Several roads can meet at the same spot
+	const spots = new Map(crossings.map(spot => spot.map(short)).map(spot => [spot.join(), spot]))
+	return [...points, ...spots.values()]
 }

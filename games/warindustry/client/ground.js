@@ -9,7 +9,7 @@ const {cols, rows} = MAP
 const NOISE = 256
 const SOFT = [1, 4, 6, 4, 1].map(w => w / 16)
 // Wide enough to tell the middle of a lake from its shore
-const WIDE = Array(9).fill(1 / 9)
+const WIDE = Array(7).fill(1 / 7)
 
 function blur(from, weights) {
 	const reach = (weights.length - 1) / 2
