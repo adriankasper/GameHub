@@ -179,10 +179,13 @@ export function stepFlights(state, dt) {
 function shootDown(state, turret, f) {
 	f.fall = 0
 	const {name} = VEHICLES[f.type]
-	state.players[turret.owner].stats.destroyed++
+	const mine = state.players[turret.owner]
+	if (mine) {
+		mine.stats.destroyed++
+		tell(state, turret.owner, {type: 'text', tone: 'good', text: `Enemy ${name.toLowerCase()} shot down`, x: f.x, z: f.z})
+	}
 	count(state.players[f.owner].stats.lost, f.type)
 	tell(state, f.owner, {type: 'text', tone: 'bad', text: `${name} shot down`, x: f.x, z: f.z})
-	tell(state, turret.owner, {type: 'text', tone: 'good', text: `Enemy ${name.toLowerCase()} shot down`, x: f.x, z: f.z})
 	for (const player of [0, 1, SPECTATORS]) {
 		const from = player === SPECTATORS || turret.seen[player] ? [turret.x, turret.z] : null
 		const to = sees(state, player, f) ? [f.x, f.z] : null

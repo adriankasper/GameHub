@@ -9,6 +9,8 @@ import {LAMPS, MACHINE_MODELS, WINDOWS} from './machines.js'
 export {LAMPS, WINDOWS}
 export const MINE = 0x3f86e8
 export const ENEMY = 0xd9443f
+// Of the turret in the centre. Bone white stands out from the grass, both teams, grey concrete and black wrecks
+export const GUARD = 0xe6dbbd
 
 // Kept, because an army is made of the same few shapes
 const shapes = new Map()
@@ -113,7 +115,7 @@ function logo(type, {y, z, size}) {
 }
 
 // Returns {group, turret, moves, muzzles}
-export const model = (type, mine) => build(type, mine ? MINE : ENEMY)
+export const model = (type, mine, neutral = false) => build(type, neutral ? GUARD : mine ? MINE : ENEMY)
 
 // userData tells what moves, smokes and glows while it works.
 // flipped: seen from the other side, so its front is turned there

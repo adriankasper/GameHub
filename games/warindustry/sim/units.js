@@ -1,8 +1,8 @@
 // Vehicles: orders, driving and keeping apart
-import {RULES, TERRAIN_SPEED, VEHICLES} from '../data.js'
+import {NEUTRAL, RULES, STRUCTURES, TERRAIN_SPEED, VEHICLES} from '../data.js'
 import {DEPTH, WIDTH, angleTo, cellAt, clamp} from './grid.js'
 import {findPath} from './path.js'
-import {engage, explode, findEnemy, gap, makeId, pickTarget, reach} from './combat.js'
+import {engage, explode, findEnemy, gap, isSafe, makeId, pickTarget, reach} from './combat.js'
 import {collect, unload} from './salvage.js'
 import {deliver} from './sites.js'
 
@@ -44,6 +44,13 @@ export function giveOrder(unit, order, later = false) {
 // Orders without an end only end when more are waiting: a place is held until it's clear, and bombarded for a few shots
 const isDone = (unit, posted, target) => posted && !target || unit.order?.type === 'bombard' && unit.order.fired >= RULES.bombardShots
 
+// Everyone knows where the neutral turret is, so nobody drives past it by accident. Those sent to fight only do so once they can harm it
+function dangerZone(state, unit) {
+	const guard = state.sites.find(s => s.owner === NEUTRAL)
+	const fights = ['attack', 'focus', 'bombard', 'defend'].includes(unit.order?.type)
+	return guard && (!fights || isSafe(state, guard)) ? {x: guard.x, z: guard.z, r: STRUCTURES[guard.kind].weapon.range + 4} : null
+}
+
 // Drives towards a point. True once there, or as near as it gets
 function drive(state, unit, def, goal, dt) {
 	if (gap(unit, goal) < 1) {
@@ -55,7 +62,7 @@ function drive(state, unit, def, goal, dt) {
 			return false
 		}
 		searches++
-		unit.path = findPath(state.terrain, state.blocked, unit.x, unit.z, goal.x, goal.z) ?? []
+		unit.path = findPath(state.terrain, state.blocked, unit.x, unit.z, goal.x, goal.z, dangerZone(state, unit)) ?? []
 		unit.goal = {x: goal.x, z: goal.z}
 		unit.stuck = 0
 		unit.near = FAR

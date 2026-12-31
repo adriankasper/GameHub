@@ -1,5 +1,5 @@
 // Who can see what. Each player has their own answer to everything here
-import {MAP, RULES, VEHICLES, HQ, STRUCTURES, UNFINISHED} from '../data.js'
+import {MAP, NEUTRAL, RULES, VEHICLES, HQ, STRUCTURES, UNFINISHED} from '../data.js'
 import {DEPTH, FOREST, WIDTH, cellAt, eachCellNear} from './grid.js'
 
 const EVERYWHERE = Math.hypot(WIDTH, DEPTH)
@@ -10,7 +10,7 @@ export function planeSight(flight) {
 	return flight.type === 'bomber' ? flight.look > 0 ? def.look.radius : 0 : flight.phase === 'over' && flight.fall === null ? def.vision : 0
 }
 
-// Everything that gives a player vision. touch is how near a forest-hidden vehicle has to be, noticed whether the other player knows about it
+// Everything that gives a side vision, which can also be the neutral turret. touch is how near a forest-hidden vehicle has to be, noticed whether the other player knows about it
 export function viewers(state, player) {
 	const list = []
 	for (const unit of state.units) {
@@ -20,7 +20,9 @@ export function viewers(state, player) {
 		}
 	}
 	const hq = state.hqs[player]
-	list.push({x: hq.x, z: hq.z, r: HQ.vision, touch: RULES.closeDetect + HQ.radius, noticed: hq.seen[1 - player]})
+	if (hq) {
+		list.push({x: hq.x, z: hq.z, r: HQ.vision, touch: RULES.closeDetect + HQ.radius, noticed: hq.seen[1 - player]})
+	}
 	for (const site of state.sites) {
 		if (site.owner === player) {
 			const def = STRUCTURES[site.kind]
@@ -34,7 +36,7 @@ export function viewers(state, player) {
 			list.push({x: flight.tx, z: flight.tz, r: sight, touch: sight, noticed: flight.spotted})
 		}
 	}
-	if (state.players[player].mods.sight) {
+	if (state.players[player]?.mods.sight) {
 		// Only as long as it's switched on, so it explores nothing
 		list.push({x: 0, z: 0, r: EVERYWHERE, touch: EVERYWHERE, noticed: true, lent: true})
 	}
@@ -107,8 +109,12 @@ export function remember({memory, owner, kind, status, hp, aim}, player) {
 	memory[player] = {owner, kind, status, hp, aim}
 }
 
-// Marks every object with the players who see it right now
+// Marks every object with the sides that see it right now
 export function updateVision(state) {
+	const guards = viewers(state, NEUTRAL)
+	for (const unit of state.units) {
+		unit.seen[NEUTRAL] = guards.length > 0 && seesUnit(state, guards, unit)
+	}
 	for (const player of [0, 1]) {
 		const list = viewers(state, player)
 		const own = list.filter(v => !v.lent)

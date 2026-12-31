@@ -1,5 +1,5 @@
 // Pictures for the buttons, taken from the same models that stand on the map
-import {FACTORY, MACHINES, STRUCTURES, VEHICLES} from '../data.js'
+import {CENTRE, FACTORY, MACHINES, STRUCTURES, VEHICLES} from '../data.js'
 import {THREE} from './scene.js'
 import {machineModel, model} from './models.js'
 
@@ -21,6 +21,7 @@ function draw() {
 		...[...placed, 'hq'].map(type => [`i-${type}`, model(type, true).group]),
 		// The enemy's, for the testing menu
 		...placed.map(type => [`foe.i-${type}`, model(type, false).group]),
+		[`neutral.i-${CENTRE.kind}`, model(CENTRE.kind, false, true).group],
 		...Object.entries(MACHINES).map(([type, {w, h}]) => [`i-${type}`, machineModel(type, w * FACTORY.cell, h * FACTORY.cell)])
 	]
 	const rules = things.map(([name, group]) => {

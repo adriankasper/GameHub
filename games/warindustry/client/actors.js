@@ -4,8 +4,9 @@ import {angleTo, clamp} from '../sim/grid.js'
 import {footprint, isWorking} from '../sim/factory.js'
 import {fullHealth} from '../sim/sites.js'
 import {THREE, factoryToWorld} from './scene.js'
+import {createShield} from './shield.js'
 import {createSmoke} from './smoke.js'
-import {ENEMY, LAMPS, MINE, WINDOWS, assembly, machineModel, model, shade, tint, wreckModel} from './models.js'
+import {ENEMY, GUARD, LAMPS, MINE, WINDOWS, assembly, machineModel, model, shade, tint, wreckModel} from './models.js'
 
 const ORDER_COLOURS = {move: 0x7ee08a, attack: 0xff6b5e, focus: 0xff6b5e, bombard: 0xffa53d, defend: 0x6bb6ff, retreat: 0xf5e36b, supply: 0xd9b36b, collect: 0xd9b36b, unload: 0xd9b36b, rally: 0x9fe6ff}
 // With more vehicles selected, only the artillery still shows its range
@@ -149,7 +150,7 @@ export function createActors({scene, camera}, side) {
 
 	// Bars and rings are drawn over trees, so units in a forest can still be found by their owner
 	// two: a second bar under the first, in this colour. small: for wrecks
-	function addMarks(actor, size, mine, two, small) {
+	function addMarks(actor, size, mine, two, small, neutral) {
 		const ring = new THREE.Mesh(new THREE.RingGeometry(size, size + 0.3, 32), paint(mine ? 0xffffff : 0xff6b5e))
 		ring.rotation.x = -Math.PI / 2
 		ring.position.y = 0.15
@@ -173,13 +174,13 @@ export function createActors({scene, camera}, side) {
 			bar.add(both)
 			return fill
 		}
-		const fill = addBar(small ? SALVAGE : mine ? 0x6fdc7c : 0xff6b5e, 0)
+		const fill = addBar(small ? SALVAGE : neutral ? GUARD : mine ? 0x6fdc7c : 0xff6b5e, 0)
 		const second = two ? addBar(two, -0.75) : null
 		actor.root.add(ring, bar)
 		Object.assign(actor, {ring, bar, fill, second, width})
 	}
 
-	function addActor(key, look, {mine, size, height, two, small, marks = true, build = () => model(look, mine)}) {
+	function addActor(key, look, {mine, neutral, size, height, two, small, marks = true, build = () => model(look, mine, neutral)}) {
 		const {group, turret, moves = [], muzzles = []} = build()
 		const root = new THREE.Group()
 		root.add(group)
@@ -187,7 +188,7 @@ export function createActors({scene, camera}, side) {
 		const state = {dt: 0, time: Math.random() * 60, roll: 0, left: 0, right: 0, steer: 0, raise: 0, lift: 0, kicks: [0, 0], spin: 0, turned: 0, busy: 0, work: Math.random() * 60, progress: 0.5, pace: 0}
 		const actor = {root, body: group, turret, moves, muzzles, state, shots: 0, look, height: height ?? 3.4, fresh: true, goal: {x: 0, z: 0, y: 0, rot: 0, aim: 0}}
 		if (marks) {
-			addMarks(actor, size, mine, two, small)
+			addMarks(actor, size, mine, two, small, neutral)
 		}
 		actors.set(key, actor)
 		return actor
@@ -200,6 +201,7 @@ export function createActors({scene, camera}, side) {
 		actor.ring?.geometry.dispose()
 		actor.ring?.material.dispose()
 		actor.bar?.traverse(o => o.material?.dispose())
+		actor.shield?.dispose()
 		dropLine(actor)
 		actors.delete(key)
 	}
@@ -319,10 +321,21 @@ export function createActors({scene, camera}, side) {
 		for (const s of view.sites) {
 			const look = !s.kind ? 'pad' : s.status === 'active' ? s.kind : 'works'
 			const mine = s.side === 'mine'
+			const neutral = s.side === 'guard'
 			const def = STRUCTURES[look]
 			// How far the enemy is with building isn't known
 			const progress = look === 'works' ? s.progress : undefined
-			const actor = ensure(s.id, look, {mine, size: SIZES.site, height: TALL[look] ?? 6, two: progress !== undefined && BUILDING}, alive)
+			// The same building in another colour
+			if (actors.has(s.id) && actors.get(s.id).owner !== s.owner) {
+				remove(s.id)
+			}
+			const actor = ensure(s.id, look, {mine, neutral, size: SIZES.site, height: TALL[look] ?? 6, two: progress !== undefined && BUILDING}, alive)
+			actor.owner = s.owner
+			if (s.safe > 0 && !actor.shield) {
+				actor.shield = createShield()
+				actor.root.add(actor.shield.group)
+			}
+			actor.shield?.set(s.safe ?? 0)
 			// The front is always on the side of the one who looks
 			Object.assign(actor.goal, {x: s.x, z: s.z, rot: side === 1 ? Math.PI : 0, aim: s.aim ?? 0})
 			setBar(actor, s.kind ? s.hp / fullHealth(s) : 1, look === 'works')
@@ -335,10 +348,10 @@ export function createActors({scene, camera}, side) {
 			actor.state.progress = progress ?? 0.5
 			actor.busy = look === 'works' ? s.status === 'building' : look === 'depot' && s.seen && view.units.some(u => u.owner === s.owner && Math.hypot(u.x - s.x, u.z - s.z) < RULES.repair.range + def.radius)
 			actor.ring.visible = true
-			actor.ring.material.color.set(mine ? MINE : s.side === 'enemy' ? ENEMY : s.centre ? CENTRE : s.seen ? 0xffffff : 0x9aa294)
+			actor.ring.material.color.set(mine ? MINE : s.side === 'enemy' ? ENEMY : neutral ? GUARD : s.centre ? CENTRE : s.seen ? 0xffffff : 0x9aa294)
 			actor.ring.material.opacity = selection.has(s.id) ? 1 : 0.45
 			showRanges(actor, !selection.has(s.id) || !def ? [] :
-				look === 'depot' ? [[RULES.repair.range + def.radius, REPAIR, true]] : weaponRings(def.weapon, mine ? 0xffffff : 0xff6b5e))
+				look === 'depot' ? [[RULES.repair.range + def.radius, REPAIR, true]] : weaponRings(def.weapon, mine ? 0xffffff : neutral ? GUARD : 0xff6b5e))
 		}
 		for (const s of view.shells) {
 			alive.add(s.id)
@@ -772,6 +785,11 @@ export function createActors({scene, camera}, side) {
 					}
 				}
 				actor.bar?.quaternion.copy(camera.quaternion)
+				if (actor.shield && !actor.shield.draw(dt, camera)) {
+					root.remove(actor.shield.group)
+					actor.shield.dispose()
+					actor.shield = null
+				}
 				if (actor.line) {
 					const {position} = actor.line.geometry.attributes
 					position.setXYZ(0, root.position.x, 0.5, root.position.z)

@@ -1,5 +1,5 @@
 // The panels around the battlefield. Everything here is drawn from the player's own view
-import {AI, FACTORY, HQ, MACHINES, RULES, SETTINGS, STRUCTURES, VEHICLES} from '../data.js'
+import {AI, CENTRE, FACTORY, HQ, MACHINES, RULES, SETTINGS, STRUCTURES, VEHICLES} from '../data.js'
 import {UNLIMITED, canRally, isInUse, isLimited, isWorking, loadPrice, price, salvage, siteIncome, stockLimit, vehiclePrice} from '../sim/factory.js'
 import {fullHealth} from '../sim/sites.js'
 import {summary} from './summary.js'
@@ -59,6 +59,8 @@ const HELP = `
 		<li><b>Shift+1-9</b> saves a group, <b>1-9</b> selects it. Double click selects all of a kind.</li>
 		<li>Select a <b>forward position</b>, choose a building and send supply trucks. Each carries ${VEHICLES.truck.cargo} materials.</li>
 		<li>Every finished forward position earns <b>+${RULES.positionIncome}/s</b> per 100 materials its building costs, without power. The one in the centre of the map earns <b>+${RULES.centreBonus}/s</b> more. Each further extractor costs ${MACHINES.extractor.costStep} more than the last.</li>
+		<li>A <b>neutral turret</b> guards the centre and shoots at both sides. Nobody can damage it for the first ${CENTRE.truce / 60} minutes. After that it takes at least three tanks, and the position is free for whoever brings supplies first.</li>
+		<li><b>Construction sites</b> are weak until they are finished. Four scouts can tear one down in time.</li>
 		<li>With a <b>rally point</b>, finished vehicles drive there on their own, fight what they meet and hold the place. <b>Repeat</b> keeps a factory making what is in its queue.</li>
 		<li>Up to ${SETTINGS.army.start} vehicles can be on the battlefield. A <b>motor pool</b> adds ${MACHINES.pool.army}. Of each kind a few more can wait to be deployed: factories skip a kind that is fully stocked. <b>Self-destruct</b> vehicles to make room for better ones.</li>
 		<li><b>Forests</b> hide vehicles until an enemy almost touches them, but only where enough trees stand together to cover the whole vehicle. Firing gives them away, so use silent mode for ambushes. Your vehicles look <b>darker</b> while no enemy you know of can see them there.</li>
@@ -418,6 +420,11 @@ export function createUI(root, game, {leave, endGame}) {
 
 	function sitePanel(view, site) {
 		const def = STRUCTURES[site.kind]
+		if (site.side === 'guard') {
+			const full = fullHealth(site)
+			return `<h3><span>${icon(site.kind, 'small neutral')} Neutral turret</span><small>${site.safe > 0 ? `protected for ${clock(site.safe)}` : `${site.seen ? '' : 'Last seen · '}${site.hp}/${full}`}</small></h3>${meter(site.safe > 0 ? site.safe / CENTRE.truce : site.hp / full, 'neutral')}
+				<p>Guards the centre against both sides, and shoots down planes. ${site.safe > 0 ? 'It can\'t be damaged yet.' : 'Destroy it and the position is free for whoever brings supplies first.'}</p>${facts(def)}`
+		}
 		if (game.watching) {
 			if (!def) {
 				return '<h3>Free forward position</h3>'

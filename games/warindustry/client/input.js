@@ -61,7 +61,7 @@ export function createInput(root, world, actors, game) {
 	const enemyAt = (x, y) => {
 		const units = game.view.units.filter(u => u.owner !== game.view.side)
 		return onUnit(units, x, y) ??
-			nearest([...game.view.sites.filter(s => s.side === 'enemy'), ...game.view.hqs.filter(h => h.owner !== game.view.side && h.seen)], x, y, scale() * 5, 2) ??
+			nearest([...game.view.sites.filter(s => ['enemy', 'guard'].includes(s.side)), ...game.view.hqs.filter(h => h.owner !== game.view.side && h.seen)], x, y, scale() * 5, 2) ??
 			byUnit(units, x, y)
 	}
 	const wreckAt = (x, y) => nearest(game.view.wrecks.filter(w => w.owner === game.view.side && w.left !== undefined), x, y, Math.max(16, scale() * 3))

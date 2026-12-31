@@ -1,15 +1,17 @@
 // Forward positions: deliveries, construction and turrets
-import {HQ, RULES, STRUCTURES, UNFINISHED, VEHICLES} from '../data.js'
+import {CENTRE, HQ, NEUTRAL, RULES, STRUCTURES, UNFINISHED, VEHICLES} from '../data.js'
 import {engage, pickTarget, reach} from './combat.js'
 import {tell} from './events.js'
 import {progress} from './factory.js'
 import {shootPlanes} from './flights.js'
 
 export function createSite(spot, index) {
-	const nothing = {owner: null, kind: null, status: 'empty', hp: 0, aim: 0}
+	const centre = !spot.x && !spot.z
+	const start = centre ? {owner: NEUTRAL, kind: CENTRE.kind, status: 'active', hp: CENTRE.hp, aim: 0} : {owner: null, kind: null, status: 'empty', hp: 0, aim: 0}
 	return {
-		id: `s${index}`, x: spot.x, z: spot.z, centre: !spot.x && !spot.z, owner: null, kind: null, status: 'empty', delivered: 0, progress: 0, hp: 0,
-		reload: 0, aim: 0, target: null, seen: [false, false], found: [false, false], memory: [nothing, {...nothing}]
+		id: `s${index}`, x: spot.x, z: spot.z, centre, ...start, delivered: 0, progress: 0,
+		// Everyone knows from the start who holds the middle
+		reload: 0, target: null, seen: [false, false], found: [centre, centre], memory: [start, {...start}]
 	}
 }
 
@@ -17,7 +19,7 @@ export function createSite(spot, index) {
 export const plannedKind = (state, player, site) => site.owner === player ? site.kind : state.players[player].plans[site.id]
 
 // Unfinished positions can only be repaired up to what they have so far
-export const fullHealth = site => STRUCTURES[site.kind].hp * (site.status === 'active' ? 1 : UNFINISHED.hp)
+export const fullHealth = site => site.status !== 'active' ? UNFINISHED.hp : site.owner === NEUTRAL ? CENTRE.hp : STRUCTURES[site.kind].hp
 
 // A truck reached its position. The first load claims it, later ones finish or repair it
 export function deliver(state, truck) {
@@ -39,9 +41,9 @@ export function deliver(state, truck) {
 		}
 		// The next time something is built here has to be decided again
 		delete state.players[owner].plans[site.id]
-		Object.assign(site, {owner, kind, status: 'delivering', hp: STRUCTURES[kind].hp * UNFINISHED.hp, aim: truck.rot})
+		Object.assign(site, {owner, kind, status: 'delivering', hp: UNFINISHED.hp, aim: truck.rot})
 	} else if (site.owner !== owner || site.status !== 'delivering') {
-		const text = site.owner === owner ? 'That position needs no more supplies' : 'The enemy holds that position'
+		const text = site.owner === owner ? 'That position needs no more supplies' : site.owner === NEUTRAL ? 'The turret there has to be destroyed first' : 'The enemy holds that position'
 		tell(state, owner, {type: 'text', tone: 'bad', text, x: site.x, z: site.z})
 		return
 	}
@@ -78,7 +80,7 @@ export function stepBuildings(state, dt) {
 			if (site.progress >= 1) {
 				site.status = 'active'
 				state.players[site.owner].stats.positions++
-				site.hp += def.hp * (1 - UNFINISHED.hp)
+				site.hp += def.hp - UNFINISHED.hp
 				tell(state, site.owner, {type: 'text', tone: 'good', text: `${def.name} is operational`, x: site.x, z: site.z})
 			}
 		} else if (site.status === 'active' && def.weapon && !shootPlanes(state, site, def.weapon, dt)) {

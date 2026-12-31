@@ -4,14 +4,14 @@ import {begin, createState, onAction, tick} from './sim/index.js'
 import {record} from './sim/history.js'
 import {view} from './sim/view.js'
 import {createUnit} from './sim/units.js'
-import {explode} from './sim/combat.js'
+import {clearSite, explode} from './sim/combat.js'
 import {armyLimit, isWorking, stockLimit} from './sim/factory.js'
 import {flightPath} from './sim/flights.js'
 import {createAI, think} from './sim/ai.js'
-import {updateVision} from './sim/vision.js'
+import {remember, updateVision} from './sim/vision.js'
 import {CELLS, FIELD, FOREST, LAKE, angleTo, cellAt} from './sim/grid.js'
 import {MARGIN, readRow} from './sim/land.js'
-import {AI, GRAPHS, HQ, MACHINES, RULES, SETTINGS, STRUCTURES, VEHICLES} from './data.js'
+import {AI, CENTRE, GRAPHS, HQ, MACHINES, NEUTRAL, RULES, SETTINGS, STRUCTURES, UNFINISHED, VEHICLES} from './data.js'
 
 const PLAYERS = [{id: 'a'}, {id: 'b'}]
 
@@ -40,9 +40,13 @@ function setup() {
 	state.units = []
 	state.terrain.fill(FIELD)
 	state.blocked.fill(0)
+	freeCentre(state)
 	placeFree(state, 'a')
 	return state
 }
+
+// Without the neutral turret, which would shoot at everything in the middle
+const freeCentre = state => clearSite(state.sites.find(s => s.centre))
 
 function add(state, type, owner, x, z) {
 	const unit = createUnit(type, owner, x, z)
@@ -696,6 +700,7 @@ test('income and speed settings', () => {
 function testMatch() {
 	const state = newMatch(1, {testing: true})
 	state.units = []
+	freeCentre(state)
 	state.terrain.fill(FIELD)
 	state.blocked.fill(0)
 	const test = action => act(state, action.player === 0 ? 'a' : 'b', {type: 'test', ...action})
@@ -1537,4 +1542,129 @@ test('machines only count as working while they do something', () => {
 	me.materials = 500
 	run(state, 1)
 	assert.deepEqual(working(), [], 'nothing to do with a full storage')
+})
+
+// An empty field with the neutral turret, some seconds into the match
+function guarded(time) {
+	const state = setup()
+	const centre = state.sites.find(s => s.centre)
+	Object.assign(centre, {owner: NEUTRAL, kind: CENTRE.kind, status: 'active', hp: CENTRE.hp})
+	for (const player of [0, 1]) {
+		remember(centre, player)
+	}
+	state.time = time
+	return {state, centre}
+}
+
+test('a neutral turret holds the centre and shoots at both sides', () => {
+	const match = newMatch(4)
+	const held = match.sites.filter(s => s.owner !== null)
+	assert.deepEqual(held.map(s => [s.centre, s.owner, s.kind, s.hp]), [[true, NEUTRAL, 'turret', CENTRE.hp]])
+	for (const id of ['a', 'b', 'c']) {
+		assert.equal(view(match, id).sites.find(s => s.centre)?.side, 'guard')
+	}
+	const {state, centre} = guarded(10)
+	const jeeps = [add(state, 'jeep', 0, -15, 0), add(state, 'jeep', 1, 15, 0)]
+	state.flights.push(...[0, 1].map(owner => ({id: `p${owner}`, type: 'recon', owner, x: 0, z: 10, rot: 0, tx: 0, tz: 0, fall: null, phase: 'over', left: 30, spotted: false})))
+	run(state, 15)
+	assert.ok(jeeps.every(u => !state.units.includes(u)))
+	assert.deepEqual(state.players.map(p => [p.stats.lost.jeep, p.stats.lost.recon, p.stats.destroyed]), [[1, 1, 0], [1, 1, 0]])
+	assert.equal(centre.hp, CENTRE.hp)
+})
+
+test('the neutral turret is protected at first, then leaves a free position', () => {
+	const {state, centre} = guarded(CENTRE.truce - 20)
+	const tanks = [-6, -2, 2, 6].map(z => add(state, 'tank', 0, -16, z))
+	tanks.forEach(u => u.hp = 9999)
+	assert.equal(view(state, 'a').sites.find(s => s.centre).safe, 20)
+	order(state, 'a', tanks, 'attack', {x: 0, z: 0})
+	run(state, 19)
+	assert.equal(centre.hp, CENTRE.hp)
+	assert.ok(tanks.every(u => u.reload === 0), 'nobody wastes shots on it')
+	// Supplies are refused as long as it stands
+	const truck = add(state, 'truck', 0, -60, 0)
+	order(state, 'a', [truck], 'supply', {site: centre.id})
+	assert.equal(truck.order, null)
+	run(state, 25)
+	assert.equal(centre.owner, null)
+	assert.equal(centre.status, 'empty')
+	assert.equal(view(state, 'b').sites.find(s => s.centre).side, 'neutral', 'the other side hears about it')
+	act(state, 'a', {type: 'plan', site: centre.id, kind: 'radio'})
+	order(state, 'a', [truck], 'supply', {site: centre.id})
+	run(state, 20)
+	assert.deepEqual([centre.owner, centre.kind], [0, 'radio'])
+})
+
+test('vehicles drive around the neutral turret unless they are sent to fight it', () => {
+	const {state} = guarded(400)
+	const nearest = (name, extra) => {
+		state.units = []
+		const jeep = add(state, 'jeep', 0, -60, 2)
+		order(state, 'a', [jeep], name, extra)
+		let best = 99
+		for (let i = 0; i < 250; i++) {
+			run(state, 0.1)
+			best = Math.min(best, Math.hypot(jeep.x, jeep.z))
+		}
+		return best
+	}
+	assert.ok(nearest('move', {x: 60, z: 2}) > STRUCTURES.turret.weapon.range)
+	assert.ok(nearest('attack', {x: 60, z: 2}) < STRUCTURES.turret.weapon.range)
+	assert.ok(nearest('move', {x: 10, z: 2}) < STRUCTURES.turret.weapon.range, 'inside if that is the goal')
+})
+
+test('four scouts tear down any construction site in time, three are too slow', () => {
+	for (const kind of Object.keys(STRUCTURES)) {
+		for (const [scouts, falls] of [[1, false], [3, false], [4, true]]) {
+			const state = setup()
+			const site = state.sites.find(s => s.centre)
+			Object.assign(site, {owner: 1, kind, status: 'building', progress: 0, delivered: STRUCTURES[kind].cost, hp: UNFINISHED.hp})
+			// Already in range when the last supplies arrive
+			const group = Array.from({length: scouts}, (_, i) => add(state, 'jeep', 0, -10, (i - 1.5) * 4))
+			order(state, 'a', group, 'attack', {x: 0, z: 0})
+			run(state, STRUCTURES[kind].time - 1)
+			assert.equal(site.owner === null, falls, `${kind}, ${scouts} scouts`)
+			if (!falls) {
+				run(state, 2)
+				assert.equal(site.status, 'active')
+				assert.ok(site.hp > STRUCTURES[kind].hp - UNFINISHED.hp)
+			}
+		}
+	}
+})
+
+test('the computer brings tanks to the centre once it can be damaged, and then builds there', () => {
+	const {state, centre} = guarded(CENTRE.truce - 30)
+	const ai = createAI('hard')
+	const play = seconds => {
+		for (let i = 0; i < seconds * 10; i++) {
+			run(state, 0.1)
+			think(state, 1, ai, action => act(state, 'b', action))
+		}
+	}
+	state.players[1].materials = 500
+	placeFree(state, 'b')
+	const tanks = Array.from({length: 6}, (_, i) => add(state, 'tank', 1, 172 + i % 2 * 5, (i >> 1) * 5 - 5))
+	play(28)
+	assert.equal(ai.siege, false)
+	assert.ok(tanks.every(u => Math.hypot(u.x, u.z) > 60))
+	play(5)
+	assert.equal(ai.siege, true)
+	play(110)
+	assert.equal(centre.owner, 1, `left ${tanks.filter(u => u.hp > 0).length}, turret ${centre.hp}`)
+})
+
+test('the computer attacks construction sites it sees', () => {
+	const state = setup()
+	const site = state.sites.find(s => s.centre)
+	Object.assign(site, {owner: 0, kind: 'depot', status: 'building', progress: 0, delivered: 200, hp: UNFINISHED.hp})
+	const ai = createAI('medium')
+	add(state, 'tank', 1, 26, 0)
+	add(state, 'jeep', 1, 18, 0)
+	run(state, 0.1)
+	site.hp = UNFINISHED.hp
+	think(state, 1, ai, action => act(state, 'b', action))
+	assert.equal(state.units[0].order?.type, 'attack')
+	run(state, 20)
+	assert.equal(site.owner, null)
 })

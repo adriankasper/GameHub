@@ -1,10 +1,11 @@
 // The testing mode: both players may change the match while it runs, to try out mechanics and balance.
 // The rules of each player are their own business, the battlefield belongs to both.
 // Only reached when the match was started with it, see onAction
-import {HQ, MODS, PACES, SETTINGS, STRUCTURES, UNFINISHED, VEHICLES} from '../data.js'
+import {HQ, MODS, PACES, SETTINGS, STRUCTURES, VEHICLES} from '../data.js'
 import {cellAt, cellX, cellZ, inside} from './grid.js'
 import {clearSite} from './combat.js'
 import {launch} from './flights.js'
+import {fullHealth} from './sites.js'
 import {nearestFree} from './path.js'
 import {createUnit} from './units.js'
 import {explore, exploreAll, updateVision, viewers} from './vision.js'
@@ -41,7 +42,7 @@ const DO = {
 		if (isPlayer(player)) {
 			state.hqs[player].hp = HQ.hp
 			state.units.filter(u => u.owner === player).forEach(u => u.hp = VEHICLES[u.type].hp)
-			state.sites.filter(s => s.owner === player).forEach(s => s.hp = STRUCTURES[s.kind].hp * (s.status === 'active' ? 1 : UNFINISHED.hp))
+			state.sites.filter(s => s.owner === player).forEach(s => s.hp = fullHealth(s))
 		}
 	},
 	explore(state, {player}) {

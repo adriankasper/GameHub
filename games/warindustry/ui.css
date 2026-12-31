@@ -591,6 +591,10 @@
 	background: repeating-linear-gradient(90deg, #f0654f 0 7px, #cf4f3b 7px 8px);
 }
 
+.wi-meter.neutral i {
+	background: repeating-linear-gradient(90deg, #e6dbbd 0 7px, #bfb491 7px 8px);
+}
+
 .wi-bars {
 	display: grid;
 	grid-template-columns: auto 1fr auto;

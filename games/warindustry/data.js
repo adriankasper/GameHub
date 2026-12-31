@@ -75,8 +75,15 @@ export const STRUCTURES = {
 	radio: {name: 'Radio station', cost: 100, time: 30, hp: 250, vision: 75, radius: 3},
 	depot: {name: 'Vehicle depot', cost: 200, time: 30, hp: 350, vision: 12, radius: 3}
 }
-// A construction site is weaker and nearly blind until it is finished
-export const UNFINISHED = {hp: 0.5, vision: 6}
+// A construction site is nearly blind until it is finished, and weak: four scouts tear it down in time, three don't.
+// Measured in sim.test.mjs, so change it together with the scout's weapon or the building times
+export const UNFINISHED = {hp: 80, vision: 6}
+
+// Owner of what belongs to neither player
+export const NEUTRAL = 2
+// A turret guards the middle position against both sides, or whoever gets there first could hold it until there are tanks.
+// truce: from this moment on it can be damaged
+export const CENTRE = {kind: 'turret', hp: 600, truce: 300}
 
 export const FACTORY = {
 	cols: 12, rows: 8, cell: 3,
@@ -139,7 +146,11 @@ export const AI = {
 		think: 4, // seconds between decisions
 		machines: [[90, 'extractor'], [270, 'heavy'], [480, 'aircraft']],
 		sites: [[180, 'turret'], [420, 'radio'], [600, 'turret'], [780, 'depot']],
+		siteGuard: 1, // which share of the army it wants (see guard) is enough for another position
 		centre: 0, // how many metres further it would go for the position in the centre
+		siege: 5, // with so many tanks and artillery it goes for the neutral turret there
+		raid: 0, // from how many metres away vehicles go for enemy construction sites
+		behind: 1, // which share of an attack is enough while the enemy has more positions
 		collectors: 1, // how many jeeps collect wrecks at once
 		lookouts: 7, // how many places to search for positions
 		scouts: 1, // how many jeeps do that at once
@@ -159,8 +170,8 @@ export const AI = {
 		name: 'Medium', about: 'Takes positions and attacks regularly with tanks',
 		think: 2,
 		machines: [[0, 'extractor'], [150, 'extractor'], [210, 'heavy'], [360, 'aircraft'], [480, 'heavy']],
-		sites: [[60, 'turret'], [200, 'turret'], [360, 'radio'], [420, 'depot'], [600, 'turret']],
-		centre: 60,
+		sites: [[60, 'turret'], [160, 'turret'], [280, 'radio'], [380, 'depot'], [480, 'turret'], [600, 'turret'], [720, 'turret']],
+		siteGuard: 0.6, centre: 200, siege: 4, raid: 80, behind: 0.8,
 		collectors: 1,
 		lookouts: 9,
 		scouts: 2,
@@ -180,8 +191,9 @@ export const AI = {
 		name: 'Hard', about: 'Takes territory early and strikes with a large army of tanks',
 		think: 0.7,
 		machines: [[0, 'extractor'], [90, 'extractor'], [130, 'heavy'], [240, 'heavy'], [340, 'heavy'], [400, 'aircraft'], [440, 'extractor'], [660, 'extractor']],
-		sites: [[30, 'turret'], [220, 'turret'], [310, 'depot'], [360, 'radio'], [430, 'turret'], [520, 'turret']],
-		centre: 60,
+		// Two early, then tanks for the centre, then the rest of the map
+		sites: [[30, 'turret'], [90, 'turret'], [300, 'radio'], [450, 'turret'], [550, 'depot'], [650, 'turret'], [750, 'turret'], [850, 'turret'], [950, 'turret']],
+		siteGuard: 0.7, centre: 400, siege: 5, raid: 120, behind: 0.6,
 		collectors: 2,
 		lookouts: 13,
 		scouts: 2,
@@ -190,7 +202,7 @@ export const AI = {
 		army: 34,
 		pools: 3,
 		renews: true,
-		guard: 150, guardLimit: 500,
+		guard: 150, guardLimit: 800,
 		firstAttack: 200, wave: 1500, waveGrowth: 300, waveLimit: 3000,
 		giveUp: 0.25,
 		repairs: true,

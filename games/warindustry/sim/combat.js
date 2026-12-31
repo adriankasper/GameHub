@@ -1,5 +1,5 @@
 // Aiming, firing, shells and damage
-import {RULES, VEHICLES, HQ, STRUCTURES} from '../data.js'
+import {CENTRE, NEUTRAL, RULES, VEHICLES, HQ, STRUCTURES} from '../data.js'
 import {FIELD, FOREST, angleTo, cellAt, clamp, eachCellNear} from './grid.js'
 import {remember, seesGround, viewers} from './vision.js'
 import {SPECTATORS, tell, warn} from './events.js'
@@ -13,10 +13,14 @@ export function definition(thing) {
 	return thing.type ? VEHICLES[thing.type] : thing.kind ? STRUCTURES[thing.kind] : HQ
 }
 
-// Everything a player's units may shoot at, seen or not
-export function enemiesOf(state, player) {
-	return [...state.units, ...state.sites, state.hqs[1 - player]].filter(t => t.owner === 1 - player)
+// Everything a side may shoot at, seen or not. The neutral turret is everyone's enemy
+export function enemiesOf(state, side) {
+	return [...state.units, ...state.sites, ...state.hqs].filter(t => t.owner !== null && t.owner !== side)
 }
+
+// Seconds until the neutral turret can be damaged
+export const truce = state => Math.max(0, CENTRE.truce - state.time)
+export const isSafe = (state, target) => target.owner === NEUTRAL && truce(state) > 0
 
 export const findEnemy = (state, player, id) => enemiesOf(state, player).find(t => t.id === id)
 
@@ -27,7 +31,7 @@ export function pickTarget(state, shooter, weapon, extra = 0) {
 	let best = null
 	let bestScore = Infinity
 	for (const enemy of enemiesOf(state, shooter.owner)) {
-		if (!enemy.seen[shooter.owner]) {
+		if (!enemy.seen[shooter.owner] || isSafe(state, enemy)) {
 			continue
 		}
 		if (shooter.silent && !(shooter.hitBy === enemy.id && state.time - shooter.hitAt < RULES.silentMemory)) {
@@ -64,15 +68,23 @@ export function explode(state, unit, byEnemy = false) {
 }
 
 function destroy(state, target, by) {
-	const {stats} = state.players[by]
+	const stats = state.players[by]?.stats
 	if (target.type) {
-		stats.destroyed++
+		if (stats) {
+			stats.destroyed++
+		}
 		explode(state, target, true)
 		tell(state, target.owner, {type: 'text', tone: 'bad', text: `${VEHICLES[target.type].name} lost`, x: target.x, z: target.z})
 		return
 	}
 	blast(state, target)
-	if (target.kind) {
+	if (target.owner === NEUTRAL) {
+		// Both hear about it, so there is a race for the free place
+		for (const player of [0, 1]) {
+			tell(state, player, {type: 'text', tone: 'good', text: `The centre turret was destroyed${player === by ? '' : ' by the enemy'}. The position is free`, x: target.x, z: target.z})
+		}
+		clearSite(target)
+	} else if (target.kind) {
 		const {name} = STRUCTURES[target.kind]
 		stats.razed++
 		tell(state, target.owner, {type: 'text', tone: 'bad', text: `${name} destroyed`, x: target.x, z: target.z})
@@ -92,23 +104,27 @@ export function clearSite(site) {
 	Object.assign(site, {owner: null, kind: null, status: 'empty', delivered: 0, progress: 0, hp: 0, reload: 0, target: null})
 	// The owner knows about the loss, even with nobody left to see the place
 	for (const player of [0, 1]) {
-		if (player === owner || site.seen[player]) {
+		if (player === owner || owner === NEUTRAL || site.seen[player]) {
 			remember(site, player)
 		}
 	}
 }
 
 export function damage(state, target, amount, shooterId, by) {
-	if (state.winner !== null || target.hp <= 0) {
+	if (state.winner !== null || target.hp <= 0 || isSafe(state, target)) {
 		return
 	}
-	const dealt = state.players[target.owner].mods.immortal ? 0 : amount
-	state.players[by].stats.damage += Math.min(dealt, target.hp)
+	const dealt = state.players[target.owner]?.mods.immortal ? 0 : amount
+	if (by !== NEUTRAL) {
+		state.players[by].stats.damage += Math.min(dealt, target.hp)
+	}
 	target.hp -= dealt
 	target.hitBy = shooterId
 	target.hitAt = state.time
 	if (target.hp <= 0) {
 		destroy(state, target, by)
+	} else if (target.owner === NEUTRAL) {
+		return
 	} else if (!target.type) {
 		warn(state, target.owner, target.id, `${definition(target).name} is under attack`, target)
 	} else {

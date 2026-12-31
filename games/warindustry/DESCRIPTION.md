@@ -273,6 +273,17 @@ Forward positions are predefined locations on the battlefield.
 - Construction only begins once all required resources have been delivered.
 - Construction takes approximately 30 seconds after all resources arrive.
 - An unfinished position shows one bar for its construction and one for its health. The opponent only sees its health.
+- Until it is finished a position is weak: 80 health, whatever is being built. Four scouts destroy it within the construction time, three are too slow, and a single tank needs a few seconds.
+
+### Neutral turret in the centre
+
+- From the start a neutral turret holds the position in the centre of the map. Otherwise whoever got there first could keep it until the other side has tanks.
+- It shoots at vehicles and planes of both sides. Nobody gets vision or income from it, and it doesn't repair itself.
+- It can't be damaged during the first 5 minutes. A shield with a countdown shows this on the map, the minimap has a ring around it, and its panel shows the time left. Both players are told when the protection ends.
+- With 600 health it is stronger than a normal turret (400). It takes at least three tanks.
+- Destroying it leaves a free position, and both players hear about it. It belongs to whoever brings supplies first.
+- It is bone white, unlike both teams. Everyone knows from the start that it is there.
+- Vehicles drive around its range by themselves, unless they are sent into it or to attack.
 - Example: A radio station requires a certain amount of resources. The player must deliver all required resources using supply trucks. Once everything has arrived, construction begins and takes approximately 30 seconds.
 
 ### Forward position structures
@@ -389,6 +400,7 @@ The game should maintain consistent gameplay and combat outcomes for both player
 - The computer follows the same rules as a player: no extra materials, and only what its own side can see.
 - The computer uses everything a player can: all vehicles and structures, rally points, repairs, silent scouts, bombarding from afar, recon planes and bombers. It keeps its planes away from turrets it has seen. The two stronger ones also blow up scouts to make room for tanks.
 - In testing mode the computer can be switched off and on, and everything below works against it as well.
+- The computer plays for income and territory: near positions come before expensive extractors, lost ones are taken again, and it attacks sooner while the enemy holds more. Once the neutral turret can be damaged it sends tanks there with a supply truck ready. The two stronger ones also attack construction sites they see.
 - Difficulties differ in how fast the computer decides, how it grows its economy, and when and how strongly it attacks.
 
 ---
