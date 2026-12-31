@@ -1,5 +1,5 @@
 // The whole match. Runs on the host only; players see it through view.js
-import {AI, CENTRE, HQ, HQ_X, MACHINES, NEUTRAL, RULES, SETTINGS, VEHICLES, STRUCTURES} from '../data.js'
+import {AI, CENTRE, HQ, HQ_X, MACHINES, NEUTRAL, SETTINGS, VEHICLES, STRUCTURES} from '../data.js'
 import {CELLS, cellAt, cellX, cellZ, inside} from './grid.js'
 import {generateMap} from './map.js'
 import {roadPoints} from './roadlines.js'
@@ -53,9 +53,6 @@ export function createState(seats = [], seed = Math.floor(Math.random() * 1e9), 
 		audience: {events: [], eventNo: 0},
 		history: createHistory()
 	}
-	for (const owner of [0, 1]) {
-		RULES.startUnits.forEach((type, i) => spawn(state, owner, type, state.hqs[owner], 14, (i - (RULES.startUnits.length - 1) / 2) * 6))
-	}
 	updateVision(state)
 	return state
 }
@@ -63,18 +60,36 @@ export function createState(seats = [], seed = Math.floor(Math.random() * 1e9), 
 // The seat of whoever chooses the settings
 export const chooser = state => state.host && state.ids[1] === state.host ? 1 : 0
 
+// How many starting vehicles stand next to each other
+const START_ROW = 5
+
 // Only what is on offer. Anything else becomes the normal value
 export function begin(state, level = null, chosen = {}) {
 	const settings = Object.fromEntries(Object.entries(SETTINGS).map(([name, {options, start}]) => [name, options.includes(chosen?.[name]) ? chosen[name] : start]))
 	state.settings = {...settings, testing: chosen?.testing === true}
-	state.players.forEach(me => Object.assign(me, settings))
+	const {income, speed, materials, army} = settings
+	state.players.forEach(me => Object.assign(me, {income, speed, materials, army}))
+	const types = Object.keys(SETTINGS).filter(name => SETTINGS[name].vehicle).flatMap(type => Array(settings[type]).fill(type))
+	// Next to a lake several would end up on the same free spot
+	const taken = [...state.blocked]
+	for (const owner of [0, 1]) {
+		types.forEach((type, i) => {
+			const row = Math.floor(i / START_ROW)
+			const wide = Math.min(START_ROW, types.length - row * START_ROW)
+			const unit = spawn(state, owner, type, state.hqs[owner], 14 + row * 6, (i % START_ROW - (wide - 1) / 2) * 6, taken)
+			for (let c = 0; c < taken.length; c++) {
+				taken[c] ||= Math.hypot(cellX(c) - unit.x, cellZ(c) - unit.z) < 4.5
+			}
+		})
+	}
+	updateVision(state)
 	state.choosing = false
 	state.ai = level && createAI(level)
 }
 
 // New vehicles appear on the side facing the enemy
-function spawn(state, owner, type, at, ahead, aside) {
-	const cell = nearestFree(state.blocked, cellAt(at.x + (owner ? -ahead : ahead), at.z + aside))
+function spawn(state, owner, type, at, ahead, aside, taken = state.blocked) {
+	const cell = nearestFree(taken, cellAt(at.x + (owner ? -ahead : ahead), at.z + aside))
 	const unit = createUnit(type, owner, cellX(cell), cellZ(cell))
 	unit.cargo = VEHICLES[type].cargo ?? 0
 	state.units.push(unit)

@@ -385,7 +385,8 @@ Each player has an HQ located in their base area.
 The game should maintain consistent gameplay and combat outcomes for both players.
 
 ### Setting up a match
-- Before a match the host chooses its settings, alone together with the opponent: materials income, production speed, starting materials and army size. They count for both sides. The other player waits, and is told about everything that isn't normal once the match starts. A rematch asks again.
+- Before a match the host chooses its settings, alone together with the opponent: materials income, production speed, starting materials, army size and starting vehicles. They count for both sides. The other player waits, and is told about everything that isn't normal once the match starts. A rematch asks again.
+- Both sides start with 3 loaded supply trucks and 2 scouts. The host can choose from 0 to 6 scouts, supply trucks, tanks and artillery each. They stand in front of the HQ.
 - If the host only watches, the first player chooses.
 
 ### Testing mode
@@ -462,8 +463,8 @@ Materials come from two sources: resource extractors inside the factory, and for
 Players can construct multiple extractors to increase their income, but the rising price makes each one a worse investment than the last. After one or two, a forward position pays for itself sooner than another extractor.
 
 ### Forward position income
-- A finished structure on a forward position earns by its price: +0.5 per second for every 100 materials.
-- The position in the centre of the map always earns 1 per second more than the same structure elsewhere.
+- Every finished structure on a forward position earns 1 material per second, whatever was built there.
+- The position in the centre of the map earns 1 per second more, so 2 in total.
 - Needs no power and no factory space.
 - Earns nothing while it is waiting for supplies or under construction.
 - Stops when the structure is destroyed.

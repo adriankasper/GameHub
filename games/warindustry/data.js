@@ -19,11 +19,10 @@ export const RULES = {
 	engageExtra: 12, // how far beyond weapon range Attack goes after an enemy
 	defendLeash: 12, // how far Defend strays from its post
 	deliverRange: 8,
-	// Materials per second for a finished forward position, for every 100 its building costs. Needs no power
-	positionIncome: 0.5,
-	centreBonus: 1, // what the position in the middle of the map earns on top
+	// Materials per second for a finished forward position, the same for every building. Needs no power
+	positionIncome: 1,
+	centreBonus: 0.5, // what the position in the middle of the map earns on top
 	altitude: 16, // of planes
-	startUnits: ['jeep', 'jeep'],
 	// Near the HQ or a depot vehicles are repaired: this share of their health per second, once nobody hit them for a while
 	repair: {range: 14, share: 0.03, delay: 6}
 }
@@ -100,7 +99,12 @@ export const SETTINGS = {
 	income: {name: 'Materials income', about: 'What extractors and forward positions earn', options: [0.5, 1, 1.5, 2, 3, 5], start: 1, unit: '×'},
 	speed: {name: 'Production speed', about: 'How fast machines, vehicles and forward positions are built', options: [0.5, 1, 1.5, 2, 3], start: 1, unit: '×'},
 	materials: {name: 'Starting materials', about: 'Only 500 fit into the storage. With more, nothing is earned until some is spent', options: [300, 500, 1000, 2000], start: 300, unit: ''},
-	army: {name: 'Army size', about: 'Vehicles on the battlefield, motor pools add to it', options: [20, 40, 60, 80], start: 40, unit: ''}
+	army: {name: 'Army size', about: 'Vehicles on the battlefield, motor pools add to it', options: [20, 40, 60, 80], start: 40, unit: ''},
+	// How many of each vehicle a side starts with
+	jeep: {name: 'Scouts at the start', vehicle: true, options: [0, 1, 2, 3, 4, 5, 6], start: 2, unit: ''},
+	truck: {name: 'Supply trucks at the start', vehicle: true, options: [0, 1, 2, 3, 4, 5, 6], start: 3, unit: ''},
+	tank: {name: 'Tanks at the start', vehicle: true, options: [0, 1, 2, 3, 4, 5, 6], start: 0, unit: ''},
+	artillery: {name: 'Artillery at the start', vehicle: true, options: [0, 1, 2, 3, 4, 5, 6], start: 0, unit: ''}
 }
 
 // Testing mode: what can be changed for each player, and how fast time can pass.
@@ -170,7 +174,7 @@ export const AI = {
 		name: 'Medium', about: 'Takes positions and attacks regularly with tanks',
 		think: 2,
 		machines: [[0, 'extractor'], [150, 'extractor'], [210, 'heavy'], [360, 'aircraft'], [480, 'heavy']],
-		sites: [[60, 'turret'], [160, 'turret'], [280, 'radio'], [380, 'depot'], [480, 'turret'], [600, 'turret'], [720, 'turret']],
+		sites: [[60, 'radio'], [140, 'turret'], [240, 'radio'], [340, 'depot'], [460, 'turret'], [600, 'radio'], [720, 'turret']],
 		siteGuard: 0.6, centre: 200, siege: 4, raid: 80, behind: 0.8,
 		collectors: 1,
 		lookouts: 9,
@@ -191,8 +195,8 @@ export const AI = {
 		name: 'Hard', about: 'Takes territory early and strikes with a large army of tanks',
 		think: 0.7,
 		machines: [[0, 'extractor'], [90, 'extractor'], [130, 'heavy'], [240, 'heavy'], [340, 'heavy'], [400, 'aircraft'], [440, 'extractor'], [660, 'extractor']],
-		// Two early, then tanks for the centre, then the rest of the map
-		sites: [[30, 'turret'], [90, 'turret'], [300, 'radio'], [450, 'turret'], [550, 'depot'], [650, 'turret'], [750, 'turret'], [850, 'turret'], [950, 'turret']],
+		// Radio stations first, they earn the same for half the price
+		sites: [[30, 'radio'], [60, 'radio'], [120, 'turret'], [200, 'radio'], [300, 'depot'], [450, 'turret'], [600, 'radio'], [750, 'turret'], [900, 'turret']],
 		siteGuard: 0.7, centre: 400, siege: 5, raid: 120, behind: 0.6,
 		collectors: 2,
 		lookouts: 13,

@@ -513,7 +513,7 @@ test('each further extractor costs more, and demolishing pays back its whole pri
 	assert.equal(me.materials, start - cost)
 })
 
-test('finished forward positions earn by their price, without power', () => {
+test('every finished forward position earns the same without power, only the centre earns more', () => {
 	const state = setup()
 	const [me, foe] = state.players
 	me.machines = []
@@ -527,7 +527,7 @@ test('finished forward positions earn by their price, without power', () => {
 	assert.equal(foe.materials, 300)
 	const centre = state.sites.find(s => s.centre)
 	assert.deepEqual([centre.x, centre.z, state.sites.filter(s => s.centre).length], [0, 0, 1])
-	for (const [place, kind, income] of [[site, 'turret', 1], [site, 'depot', 1], [site, 'radio', 0.5], [centre, 'radio', 1.5], [centre, 'turret', 2]]) {
+	for (const [place, kind, income] of [[site, 'turret', 1], [site, 'depot', 1], [site, 'radio', 1], [centre, 'radio', 2], [centre, 'turret', 2]]) {
 		site.owner = centre.owner = null
 		Object.assign(place, {owner: 0, kind, status: 'active'})
 		assert.equal(view(state, 'a').me.income, income)
@@ -660,14 +660,14 @@ test('free materials in testing mode, only for whom they are switched on', () =>
 
 test('the host sets up a match of two, with the same settings for both', () => {
 	const state = createState(['a', 'b'], 1, 'b')
-	const setup = {income: 2, speed: 3, materials: 1000, army: 7, nonsense: 1}
+	const setup = {income: 2, speed: 3, materials: 1000, army: 7, tank: 2, truck: 99, nonsense: 1}
 	run(state, 2)
 	assert.deepEqual([state.time, view(state, 'a').chooser, view(state, 'a').choosing], [0, 1, true])
 	act(state, 'a', {type: 'start', level: null, settings: setup})
 	assert.ok(state.choosing, 'only the host may')
 	act(state, 'b', {type: 'start', level: 'hard', settings: setup})
 	assert.deepEqual([state.choosing, state.ai], [false, null], 'never a computer opponent')
-	assert.deepEqual(state.settings, {income: 2, speed: 3, materials: 1000, army: SETTINGS.army.start, testing: false})
+	assert.deepEqual(state.settings, {income: 2, speed: 3, materials: 1000, army: SETTINGS.army.start, jeep: 2, truck: 3, tank: 2, artillery: 0, testing: false})
 	assert.ok(state.players.every(me => me.materials === 1000 && me.income === 2))
 	act(state, 'a', {type: 'test', do: 'give', player: 0, amount: 500})
 	assert.equal(state.players[0].materials, 1000, 'no testing without testing mode')
@@ -677,6 +677,27 @@ test('the host sets up a match of two, with the same settings for both', () => {
 	act(state, 'a', {type: 'rematch'})
 	act(state, 'b', {type: 'rematch'})
 	assert.deepEqual([state.choosing, view(state, 'a').chooser], [true, 1], 'a rematch asks again')
+})
+
+test('both sides start with the chosen vehicles', () => {
+	const types = (state, owner) => state.units.filter(u => u.owner === owner).map(u => u.type).sort()
+	const normal = newMatch(1)
+	for (const owner of [0, 1]) {
+		assert.deepEqual(types(normal, owner), ['jeep', 'jeep', 'truck', 'truck', 'truck'])
+	}
+	assert.ok(normal.units.every(u => u.cargo === (u.type === 'truck' ? VEHICLES.truck.cargo : 0)))
+	assert.deepEqual(newMatch(1, {jeep: 0, truck: 0}).units, [])
+	// Even the most find room next to each other, on every map
+	for (let seed = 0; seed < 6; seed++) {
+		const {units, blocked} = newMatch(seed, {jeep: 6, truck: 6, tank: 6, artillery: 6})
+		assert.equal(units.length, 48)
+		for (const u of units) {
+			assert.ok(!blocked[cellAt(u.x, u.z)])
+			assert.ok(units.every(o => o === u || Math.hypot(o.x - u.x, o.z - u.z) >= VEHICLES[o.type].radius + VEHICLES[u.type].radius), `seed ${seed}, ${u.type}`)
+		}
+	}
+	const waiting = createState(['a', 'b'], 1)
+	assert.equal(waiting.units.length, 0, 'nobody is there before the settings are chosen')
 })
 
 test('income and speed settings', () => {
@@ -834,7 +855,7 @@ test('the match is recorded for the graphs', () => {
 	assert.ok(rows.length >= 6 && rows.length <= 8)
 	assert.ok(numbers(rows.at(-1), 0, 'income') > 0 && numbers(rows.at(-1), 1, 'income') === 0)
 	assert.equal(numbers(rows.at(-1), 0, 'production'), 2 * VEHICLES.tank.cost)
-	assert.equal(numbers(rows.at(-1), 1, 'army'), 2 * VEHICLES.jeep.cost)
+	assert.equal(numbers(rows.at(-1), 1, 'army'), 2 * VEHICLES.jeep.cost + 3 * VEHICLES.truck.cost)
 	// Long matches don't get more and more points
 	for (let i = 0; i < 1500; i++) {
 		state.time += 5

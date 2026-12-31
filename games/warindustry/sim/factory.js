@@ -1,5 +1,5 @@
 // One player's factory: machines, power, materials and production. The enemy can't touch any of it
-import {FACTORY, MACHINES, MODS, RULES, SETTINGS, STRUCTURES, VEHICLES} from '../data.js'
+import {FACTORY, MACHINES, MODS, RULES, SETTINGS, VEHICLES} from '../data.js'
 import {count, makeId} from './combat.js'
 import {tell} from './events.js'
 
@@ -84,11 +84,11 @@ const refund = (me, machine) => machine.paid ? vehiclePrice(me, machine.queue[0]
 // Depends on what was really paid, so a free machine gives nothing back
 export const salvage = machine => Math.floor(machine.cost * FACTORY.demolishRefund)
 
-// Expensive buildings earn more, and everything earns more in the middle of the map
-export const siteIncome = (kind, centre) => STRUCTURES[kind].cost / 100 * RULES.positionIncome + (centre ? RULES.centreBonus : 0)
+// Every building earns the same, so what it does decides what to build. Only the middle of the map is worth more
+export const siteIncome = centre => RULES.positionIncome + (centre ? RULES.centreBonus : 0)
 
 const positionIncome = (state, player) =>
-	state.sites.reduce((sum, s) => sum + (s.owner === player && s.status === 'active' ? siteIncome(s.kind, s.centre) : 0), 0)
+	state.sites.reduce((sum, s) => sum + (s.owner === player && s.status === 'active' ? siteIncome(s.centre) : 0), 0)
 
 // Materials per second right now
 export const income = (state, player) =>

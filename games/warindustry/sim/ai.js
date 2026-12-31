@@ -26,8 +26,8 @@ const KEEP_OFF = 38
 const SHELLING = 100
 // So many scouts tear down a construction site before it's finished
 const RAIDERS = 4
-// Supply trucks for a position, which cost something as well
-const LOADS = 2
+// Trucks from the start of the match wait this long for the scouts to find a position, before their supplies go back
+const PATIENCE = 120
 
 // Where positions can be found, for a base on the left. From near to far
 const LOOKOUTS = [
@@ -123,7 +123,9 @@ function wantedSite(state, player, ai, level, enemies) {
 	// The centre earns more, so it's worth a longer way
 	const far = s => gap(s, state.hqs[player]) - (s.centre ? level.centre : 0)
 	const site = free.reduce((best, s) => !best || far(s) < far(best) ? s : best, null)
-	const kind = due(level.sites, state.time)[mine.length] ?? (site?.centre ? 'turret' : null)
+	// With a loaded truck at hand there is nothing to wait for
+	const loaded = state.units.some(u => u.owner === player && u.cargo)
+	const kind = due(level.sites, loaded ? Infinity : state.time)[mine.length] ?? (site?.centre ? 'turret' : null)
 	return kind && site ? {site, kind} : null
 }
 
@@ -159,8 +161,8 @@ function manage(state, player, ai, level, enemies, danger, act) {
 	const supply = wantedSite(state, player, ai, level, enemies)
 	// Positions pay back sooner than machines and hold the ground, so they need less of an army. The centre is a race
 	const exposed = short(level.siteGuard) && !supply?.site.centre
-	// Whatever earns its price back first, so further extractors wait until the near positions are taken
-	const outpost = supply && !exposed && supply.site.status !== 'active' && (STRUCTURES[supply.kind].cost + LOADS * VEHICLES.truck.cost) / siteIncome(supply.kind, supply.site.centre)
+	// Whatever earns its price back first, trucks included, so further extractors wait until the near positions are taken
+	const outpost = supply && !exposed && supply.site.status !== 'active' && STRUCTURES[supply.kind].cost * (1 + VEHICLES.truck.cost / VEHICLES.truck.cargo) / siteIncome(supply.site.centre)
 	const later = type => type === 'extractor' && outpost && price(me, type) / MACHINES[type].income > outpost
 	// Half a building earns nothing, so what was started is finished first
 	const started = outpost && supply.site.owner === player
@@ -175,7 +177,7 @@ function manage(state, player, ai, level, enemies, danger, act) {
 	}
 
 	const spare = units.filter(u => u.cargo && !u.order)
-	if (spare.length && !danger && (!supply || exposed)) {
+	if (spare.length && !danger && (exposed || !supply && state.time > PATIENCE)) {
 		act({type: 'order', ids: spare.map(u => u.id), order: 'unload'})
 	}
 	if (supply && !danger && !exposed) {
@@ -184,12 +186,14 @@ function manage(state, player, ai, level, enemies, danger, act) {
 			act({type: 'plan', site: site.id, kind})
 		}
 		const trucks = units.filter(u => u.cargo)
-		const lost = trucks.filter(u => u.order?.site !== site.id)
+		const going = trucks.filter(u => u.order?.site === site.id)
+		// One load repairs any damage
+		const missing = site.status === 'active' ? 1 : Math.ceil((STRUCTURES[kind].cost - site.delivered) / VEHICLES.truck.cargo)
+		// The others stay for the next position
+		const lost = trucks.filter(u => !going.includes(u)).sort((a, b) => gap(a, site) - gap(b, site)).slice(0, Math.max(0, missing - going.length))
 		if (lost.length) {
 			act({type: 'order', ids: lost.map(u => u.id), order: 'supply', site: site.id})
 		}
-		// One load repairs any damage
-		const missing = site.status === 'active' ? 1 : Math.ceil((STRUCTURES[kind].cost - site.delivered) / VEHICLES.truck.cargo)
 		let loads = missing - trucks.length
 		for (const truck of me.ready.filter(r => r.type === 'truck').slice(0, Math.max(0, loads))) {
 			if (budget >= VEHICLES.truck.cargo) {

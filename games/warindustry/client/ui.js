@@ -32,7 +32,7 @@ const VEHICLE_TIPS = {
 	recon: 'Reveals a large area for a while, even inside forests. Turrets and the HQ shoot it down',
 	bomber: 'Devastating against tanks standing close together, useless against buildings. Turrets and the HQ shoot it down. Shows the area for a moment while it bombs'
 }
-const earns = (kind, centre) => `+${siteIncome(kind, centre)}/s`
+const earns = centre => `+${siteIncome(centre)}/s`
 const SITE_TITLES = {neutral: 'Free forward position', enemy: 'Enemy position', mine: ''}
 const COMMANDS = [['attack', 'Attack', 'Q'], ['move', 'Move', 'M'], ['defend', 'Defend', 'E'], ['retreat', 'Retreat', 'R'], ['stop', 'Stop', 'X']]
 const TOOL_HINTS = {
@@ -58,7 +58,7 @@ const HELP = `
 		<li><b>WASD</b>, arrows or middle drag move the camera, the wheel zooms. <b>F</b> factory, <b>H</b> HQ, <b>Space</b> last alert.</li>
 		<li><b>Shift+1-9</b> saves a group, <b>1-9</b> selects it. Double click selects all of a kind.</li>
 		<li>Select a <b>forward position</b>, choose a building and send supply trucks. Each carries ${VEHICLES.truck.cargo} materials.</li>
-		<li>Every finished forward position earns <b>+${RULES.positionIncome}/s</b> per 100 materials its building costs, without power. The one in the centre of the map earns <b>+${RULES.centreBonus}/s</b> more. Each further extractor costs ${MACHINES.extractor.costStep} more than the last.</li>
+		<li>Every finished forward position earns <b>${earns(false)}</b> without power, whatever is built there. The one in the centre of the map earns <b>${earns(true)}</b>. Each further extractor costs ${MACHINES.extractor.costStep} more than the last.</li>
 		<li>A <b>neutral turret</b> guards the centre and shoots at both sides. Nobody can damage it for the first ${CENTRE.truce / 60} minutes. After that it takes at least three tanks, and the position is free for whoever brings supplies first.</li>
 		<li><b>Construction sites</b> are weak until they are finished. Four scouts can tear one down in time.</li>
 		<li>With a <b>rally point</b>, finished vehicles drive there on their own, fight what they meet and hold the place. <b>Repeat</b> keeps a factory making what is in its queue.</li>
@@ -453,12 +453,12 @@ export function createUI(root, game, {leave, endGame}) {
 			const deploy = done && site.kind === 'depot' ? button('Deploy vehicles here', {ui: 'point', id: site.id}, {on: game.point === site.id}) : ''
 			const repair = site.hp < full ? `<p>A supply truck repairs it completely</p>${send()}` : ''
 			return `<h3><span>${icon(site.kind, 'small')} ${def.name}</span><small>${done ? `${site.hp}/${full}` : 'under construction'}</small></h3>${done ? meter(site.hp / full) : siteBars(site)}
-				${done ? facts(def) : ''}<p>${ABOUT[site.kind]()} · ${earns(site.kind, site.centre)}${done ? '' : ' once built'}</p>${deploy ? `<div class="wi-row">${deploy}</div>` : ''}${repair}`
+				${done ? facts(def) : ''}<p>${ABOUT[site.kind]()} · ${earns(site.centre)}${done ? '' : ' once built'}</p>${deploy ? `<div class="wi-row">${deploy}</div>` : ''}${repair}`
 		}
 		const kind = site.kind ?? site.plan
 		const choices = site.kind ? '' : `<div class="wi-tiles three">${Object.entries(STRUCTURES).map(([id, s]) =>
-			tile(id, s.name, `${cost(loadPrice(view.me, 'truck') && s.cost)} · ${earns(id, site.centre)}`, {type: 'plan', site: site.id, kind: id}, {on: kind === id, title: ABOUT[id]()})).join('')}</div>`
-		const notes = [!site.seen && 'Not in sight', site.centre && `Centre: earns ${RULES.centreBonus} more`].filter(Boolean)
+			tile(id, s.name, cost(loadPrice(view.me, 'truck') && s.cost), {type: 'plan', site: site.id, kind: id}, {on: kind === id, title: ABOUT[id]()})).join('')}</div>`
+		const notes = [!site.seen && 'Not in sight', `${site.centre ? 'Centre: earns' : 'Earns'} ${earns(site.centre)} once built`].filter(Boolean)
 		const title = `${SITE_TITLES[site.side]}${notes.length ? `<small>${notes.join(' · ')}</small>` : ''}`
 		if (!kind) {
 			return `<h3>${title}</h3><p>Choose what to build here, then send supplies</p>${choices}`
@@ -550,8 +550,14 @@ export function createUI(root, game, {leave, endGame}) {
 			${button('Practice<small>An empty enemy base, nobody attacks you</small>', start(null))}</div>
 		<h3 class="wi-setup">Match settings</h3>`}
 		<p>These count for both sides.</p>
-		<div class="wi-settings">${Object.entries(SETTINGS).map(([name, {name: title, about, options, unit}]) => `<span>${title}<small>${about}</small></span>
+		<div class="wi-settings">${Object.entries(SETTINGS).filter(([, {vehicle}]) => !vehicle).map(([name, {name: title, about, options, unit}]) => `<span>${title}<small>${about}</small></span>
 			<div class="wi-chips">${options.map(value => button(`${unit}${value}`, {ui: 'setting', name, value}, {on: settings[name] === value})).join('')}</div>`).join('')}</div>
+		<div class="wi-starters"><span>Starting vehicles<small>Supply trucks are loaded with ${VEHICLES.truck.cargo} materials</small></span>
+			${Object.entries(SETTINGS).filter(([, {vehicle}]) => vehicle).map(([type, {options}]) => {
+				const at = options.indexOf(settings[type])
+				const step = (text, by) => button(text, {ui: 'setting', name: type, value: options[at + by]}, {off: options[at + by] === undefined, title: `${by < 0 ? 'Fewer' : 'More'}: ${VEHICLES[type].name}`})
+				return `<div>${icon(type)}<small>${VEHICLES[type].name}</small><span>${step('−', -1)}<b>${settings[type]}</b>${step('+', 1)}</span></div>`
+			}).join('')}</div>
 		${option('testing', 'Testing mode', 'Both players get a menu to change the match while it runs: place vehicles, no fog, infinite materials and more')}
 		${game.view.ids[1] ? `<div class="wi-row">${button('Start match', start(null), {on: true})}</div>` : ''}`
 
