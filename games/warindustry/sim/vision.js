@@ -1,6 +1,8 @@
 // Who can see what. Each player has their own answer to everything here
 import {RULES, VEHICLES, HQ, STRUCTURES, UNFINISHED} from '../data.js'
-import {FOREST, cellAt, eachCellNear} from './grid.js'
+import {DEPTH, FOREST, WIDTH, cellAt, eachCellNear} from './grid.js'
+
+const EVERYWHERE = Math.hypot(WIDTH, DEPTH)
 
 // How far a plane sees around its target right now
 export function planeSight(flight) {
@@ -31,6 +33,9 @@ export function viewers(state, player) {
 			// From above, forests hide nothing
 			list.push({x: flight.tx, z: flight.tz, r: sight, touch: sight, noticed: flight.spotted})
 		}
+	}
+	if (state.players[player].mods.sight) {
+		list.push({x: 0, z: 0, r: EVERYWHERE, touch: EVERYWHERE, noticed: true})
 	}
 	return list
 }

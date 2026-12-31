@@ -25,7 +25,7 @@ export default {
 	name: 'Name',
 	cover: new URL('./covers/name.svg', import.meta.url).href, // adjust the path for folder games
 	maxPlayers: 2, // leave out for any number
-	createState(seats) {}, // JSON only; seats are the playing peer ids
+	createState(seats, hostId) {}, // JSON only; seats are the playing peer ids
 	onAction(state, playerId, action, players) {}, // host only: validate here, mutate state
 	tick(state, dt, players) {}, // optional, host only, for real-time games
 	view(state, playerId) {}, // optional: what this player may know. Render and mount get this instead of the state

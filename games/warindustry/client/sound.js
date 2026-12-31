@@ -13,18 +13,19 @@ const LOOPS = {
 	plane: {file: 'PlaneEngineLoop', volume: 0.35, near: 120, far: 600},
 	factory: {file: 'FactoryMachineLoop', volume: 0.22, near: 50, far: 130}
 }
-// Combat never gets quieter than this share, wherever the camera is, so players notice it
-const ALERT = 0.3
+// Shots and explosions never get quieter than this share, wherever they are, so players notice them
+const ALERT = 0.35
 const SHOTS = {
-	gun: {file: 'GunShot', volume: 0.22, near: 50, far: 220},
-	tank: {file: 'explode', volume: 0.5, near: 60, far: 300},
-	turret: {file: 'explodemini', volume: 0.35, near: 60, far: 260},
-	artillery: {file: 'CannonShot', volume: 0.6, near: 70, far: 400},
-	blast: {file: 'explodemini', volume: 0.5, near: 60, far: 320}
+	gun: {file: 'GunShot', volume: 0.22},
+	tank: {file: 'explode', volume: 0.5},
+	turret: {file: 'explodemini', volume: 0.35},
+	artillery: {file: 'CannonShot', volume: 0.6},
+	blast: {file: 'explodemini', volume: 0.5}
 }
 const ENGINES = {jeep: 'car', truck: 'car', tank: 'tank', artillery: 'tank'}
 const FIRES = {jeep: 'gun', hq: 'gun', tank: 'tank', turret: 'turret', artillery: 'artillery'}
-const MOST_VOICES = 20
+// Explosions are rarer than shots and shouldn't get lost among them
+const MOST_VOICES = {shot: 20, blast: 32}
 const STORED = 'warindustry-volume'
 const STORED_LEVELS = 'warindustry-sounds'
 
@@ -65,7 +66,7 @@ function loudPart(buffer) {
 	return [Math.max(0, start) / buffer.sampleRate, (end + 1) / buffer.sampleRate]
 }
 
-export function createSound({camera}) {
+export function createSound({camera, look}) {
 	const context = new AudioContext()
 	const master = context.createGain()
 	// Keeps a big battle from distorting
@@ -139,6 +140,18 @@ export function createSound({camera}) {
 		return {level: share * share, side: clamp((rx * (x - ex) + ry * (y - ey) + rz * (z - ez)) / (d + 20), -1, 1) * 0.7}
 	}
 
+	// Combat counts from the middle of the screen instead, so it can be heard at any zoom.
+	// Louder the nearer it is to what the player looks at, and from the side of the screen where it happens
+	function hearCombat(x, z) {
+		const [rx, , rz] = camera.matrixWorld.elements
+		const [dx, dz] = [x - look.x, z - look.z]
+		// How far away in screens, about
+		const away = Math.hypot(dx, dz) / (look.distance * 0.7)
+		const place = clamp(1 - (away - 0.4) / 3, 0, 1) ** 1.5
+		const zoom = 1 - 0.35 * clamp((look.distance - 60) / 360, 0, 1)
+		return {level: zoom * (ALERT + (1 - ALERT) * place), side: clamp((rx * dx + rz * dz) / (look.distance * 0.7), -1, 1) * 0.85}
+	}
+
 	// One loop stands for all vehicles of its kind, so a big army doesn't become noise
 	function mix(name, sources) {
 		const sound = LOOPS[name]
@@ -154,20 +167,21 @@ export function createSound({camera}) {
 		setLoop(name, sound.volume * Math.min(1.5, Math.sqrt(power)), total ? side / total : 0)
 	}
 
-	function shoot(name, x, z) {
+	// size: of an explosion, bigger ones are louder and deeper
+	function shoot(name, x, z, size = 5) {
 		const sound = SHOTS[name]
 		const buffer = ready.get(sound?.file)
-		if (!buffer || voices >= MOST_VOICES || context.state !== 'running') {
+		if (!buffer || voices >= (MOST_VOICES[name] ?? MOST_VOICES.shot) || context.state !== 'running') {
 			return
 		}
-		const {level, side} = hear(x, 0, z, sound)
+		const {level, side} = hearCombat(x, z)
 		const source = context.createBufferSource()
 		const gain = context.createGain()
 		const pan = context.createStereoPanner()
 		source.buffer = buffer
 		// The same recording over and over sounds like a machine
-		source.playbackRate.value = 0.94 + Math.random() * 0.12
-		gain.gain.value = sound.volume * Math.max(ALERT, level)
+		source.playbackRate.value = (0.94 + Math.random() * 0.12) * (1.15 - size * 0.03)
+		gain.gain.value = sound.volume * level * (0.6 + size * 0.08)
 		pan.pan.value = side
 		source.connect(gain).connect(pan).connect(byFile[sound.file])
 		voices++
@@ -231,8 +245,8 @@ export function createSound({camera}) {
 		play(event) {
 			if (event.type === 'shot' && event.from) {
 				shoot(FIRES[event.by], ...event.from)
-			} else if (event.type === 'boom' && !event.unseen) {
-				shoot('blast', event.x, event.z)
+			} else if (event.type === 'boom') {
+				shoot('blast', event.x, event.z, event.size)
 			}
 		},
 		// Engines and machines, from the latest view
@@ -270,6 +284,7 @@ export function createSound({camera}) {
 			}
 		},
 		// For checking what can be heard
+		hearCombat,
 		levels: () => ({state: context.state, voices, ...Object.fromEntries([...loops].map(([name, {level}]) => [name, Math.round(level * 1000) / 1000]))}),
 		destroy() {
 			removeEventListener('pointerdown', wake)

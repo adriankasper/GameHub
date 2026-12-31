@@ -1,5 +1,5 @@
 // One player's factory: machines, power, materials and production. The enemy can't touch any of it
-import {FACTORY, MACHINES, RULES, STRUCTURES, VEHICLES} from '../data.js'
+import {FACTORY, MACHINES, MODS, RULES, SETTINGS, STRUCTURES, VEHICLES} from '../data.js'
 import {count, makeId} from './combat.js'
 import {tell} from './events.js'
 
@@ -13,7 +13,11 @@ const created = (type, x, y, turned = false) => ({
 export function createFactory() {
 	return {
 		materials: FACTORY.materials,
-		noCost: false, // for fun against the computer: nothing costs materials
+		// From the settings of the match. In testing mode they can change for each player
+		income: SETTINGS.income.start,
+		speed: SETTINGS.speed.start,
+		army: SETTINGS.army.start,
+		mods: Object.fromEntries(Object.keys(MODS).map(name => [name, false])),
 		supply: 0,
 		usage: 0,
 		ready: [], // finished vehicles waiting to be deployed
@@ -39,24 +43,27 @@ export function fits(machines, machine) {
 	})
 }
 
+// A number, because JSON knows no infinity
+export const UNLIMITED = 999
+
 const extra = (me, key) => me.machines.reduce((sum, m) => sum + (m.built >= 1 ? MACHINES[m.type][key] ?? 0 : 0), 0)
 export const capacity = me => FACTORY.storage + extra(me, 'storage')
 // How many vehicles can be on the battlefield, and how many of a kind can wait to be deployed
-export const armyLimit = me => RULES.unitCap + extra(me, 'army')
-export const stockLimit = (me, type) => VEHICLES[type].stock + extra(me, 'stock')
-export const isLimited = (me, type) => me.machines.filter(m => m.type === type).length >= (MACHINES[type].most ?? Infinity)
+export const armyLimit = me => me.mods.limits ? UNLIMITED : me.army + extra(me, 'army')
+export const stockLimit = (me, type) => me.mods.limits ? UNLIMITED : VEHICLES[type].stock + extra(me, 'stock')
+export const isLimited = (me, type) => !me.mods.limits && me.machines.filter(m => m.type === type).length >= (MACHINES[type].most ?? Infinity)
 // Otherwise a motor pool could be sold again as soon as its slots are filled
 export const isInUse = (me, machine, army) => machine.built >= 1 && !!MACHINES[machine.type].army && army > armyLimit(me) - MACHINES[machine.type].army
 
 // Free machines don't make the next one more expensive
 export function price(me, type) {
 	const {cost, costStep = 0} = MACHINES[type]
-	return me.noCost || me.free.includes(type) ? 0 : cost + costStep * me.machines.filter(m => m.type === type && m.cost).length
+	return me.mods.materials || me.free.includes(type) ? 0 : cost + costStep * me.machines.filter(m => m.type === type && m.cost).length
 }
 
-export const vehiclePrice = (me, type) => me.noCost ? 0 : VEHICLES[type].cost
+export const vehiclePrice = (me, type) => me.mods.materials ? 0 : VEHICLES[type].cost
 // What a truck takes along from storage
-export const loadPrice = (me, type) => me.noCost ? 0 : VEHICLES[type].cargo ?? 0
+export const loadPrice = (me, type) => me.mods.materials ? 0 : VEHICLES[type].cargo ?? 0
 
 export function place(me, type, x, y, turned) {
 	const machine = {...created(type, x, y, turned), cost: price(me, type)}
@@ -85,7 +92,10 @@ const positionIncome = (state, player) =>
 
 // Materials per second right now
 export const income = (state, player) =>
-	state.players[player].machines.reduce((sum, m) => sum + (m.powered ? MACHINES[m.type].income ?? 0 : 0), positionIncome(state, player))
+	state.players[player].income * state.players[player].machines.reduce((sum, m) => sum + (m.powered ? MACHINES[m.type].income ?? 0 : 0), positionIncome(state, player))
+
+// How much further something gets that takes so many seconds to make
+export const progress = (me, dt, time) => me.mods.instant ? 1 : dt * me.speed / time
 
 export function demolish(me, id) {
 	const machine = me.machines.find(m => m.id === id)
@@ -189,13 +199,13 @@ export function stepFactory(state, player, dt) {
 	const me = state.players[player]
 	for (const m of me.machines) {
 		if (m.built < 1) {
-			m.built = Math.min(1, m.built + dt / MACHINES[m.type].time)
+			m.built = Math.min(1, m.built + progress(me, dt, MACHINES[m.type].time))
 		}
 	}
 	me.supply = me.machines.reduce((sum, m) => sum + (m.built >= 1 ? MACHINES[m.type].supply ?? 0 : 0), 0)
 	me.usage = 0
-	earn(me, positionIncome(state, player) * dt)
-	let left = me.supply
+	earn(me, positionIncome(state, player) * me.income * dt)
+	let left = me.mods.power ? Infinity : me.supply
 	// Oldest first, so when power runs out it's the newest machines that stop
 	for (const m of me.machines) {
 		const def = MACHINES[m.type]
@@ -209,7 +219,7 @@ export function stepFactory(state, player, dt) {
 		}
 		left -= def.power
 		if (def.income) {
-			earn(me, def.income * dt)
+			earn(me, def.income * me.income * dt)
 			continue
 		}
 		const {type} = m.queue[0]
@@ -223,7 +233,7 @@ export function stepFactory(state, player, dt) {
 			me.materials -= vehiclePrice(me, type)
 			m.paid = true
 		}
-		m.work += dt / vehicle.time
+		m.work += progress(me, dt, vehicle.time)
 		if (m.work >= 1) {
 			me.ready.push({id: m.queue.shift().id, type, from: m.id})
 			if (m.repeat) {

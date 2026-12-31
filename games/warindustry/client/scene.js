@@ -6,6 +6,7 @@ import {createGround} from './ground.js'
 import {createMist} from './mist.js'
 import {createRoads} from './roads.js'
 import {buildScenery, heightAt} from './scenery.js'
+import {treeMesh} from './trees.js'
 
 export {THREE}
 
@@ -102,34 +103,43 @@ export function createScene(root, side) {
 
 	const PER_CELL = 2
 	const MOST_TREES = 24000
-	const trees = new THREE.InstancedMesh(new THREE.ConeGeometry(1, 3, 6), new THREE.MeshLambertMaterial({color: 0xffffff}), MOST_TREES)
-	trees.castShadow = true
-	trees.frustumCulled = false
-	trees.count = 0
-	scene.add(trees)
+	const trees = Object.fromEntries(['conifer', 'leafy', 'bush'].map(kind => [kind, treeMesh(kind, MOST_TREES)]))
+	scene.add(...Object.values(trees))
+
+	// Cloudy, so trees of a kind stand together
+	const groves = (x, z) => Math.sin(x * 0.11 + Math.sin(z * 0.07) * 2) + Math.sin(z * 0.13 + Math.sin(x * 0.05) * 2.4)
 
 	function plantTrees(known) {
 		const place = new THREE.Object3D()
 		const colour = new THREE.Color()
-		let n = 0
+		for (const mesh of Object.values(trees)) {
+			mesh.count = 0
+		}
 		for (let i = 0; i < CELLS; i++) {
 			if (known[i] !== FOREST + 1) {
 				continue
 			}
-			for (let t = 0; t < PER_CELL && n < MOST_TREES; t++) {
+			for (let t = 0; t < PER_CELL; t++) {
 				const r = noise(i * 3 + t)
-				const size = 0.7 + r * 0.45
-				place.position.set(cellX(i) + (noise(i + t * 0.37) - 0.5) * 1.9, size * 1.5, cellZ(i) + (noise(i * 2 + t * 0.61) - 0.5) * 1.9)
-				place.scale.setScalar(size)
+				const [x, z] = [cellX(i) + (noise(i + t * 0.37) - 0.5) * 1.9, cellZ(i) + (noise(i * 2 + t * 0.61) - 0.5) * 1.9]
+				const lot = noise(i * 7 + t * 5)
+				const mesh = trees[lot < 0.14 ? 'bush' : groves(x, z) + (lot - 0.5) * 1.6 > 0.35 ? 'leafy' : 'conifer']
+				if (mesh.count === MOST_TREES) {
+					continue
+				}
+				const size = 0.72 + r * 0.45
+				place.position.set(x, 0, z)
+				place.rotation.set((noise(i + t) - 0.5) * 0.12, noise(i * 5 + t) * 6.3, (noise(i * 4 + t) - 0.5) * 0.12)
+				place.scale.set(size, size * (0.9 + noise(i * 6 + t) * 0.25), size)
 				place.updateMatrix()
-				trees.setMatrixAt(n, place.matrix)
-				trees.setColorAt(n++, colour.setHSL(0.27 + r * 0.06, 0.38, 0.2 + r * 0.09))
+				mesh.setMatrixAt(mesh.count, place.matrix)
+				// Some more yellow, some darker
+				mesh.setColorAt(mesh.count++, colour.setRGB((mesh === trees.conifer ? 0.72 : 0.82) + r * 0.3, 0.86 + noise(i * 8 + t) * 0.22, 0.78 + r * 0.2))
 			}
 		}
-		trees.count = n
-		for (const data of [trees.instanceMatrix, trees.instanceColor]) {
-			if (data && n) {
-				data.addUpdateRange(0, n * data.itemSize)
+		for (const {instanceMatrix, instanceColor, count} of Object.values(trees)) {
+			for (const data of count ? [instanceMatrix, instanceColor] : []) {
+				data.addUpdateRange(0, count * data.itemSize)
 				data.needsUpdate = true
 			}
 		}

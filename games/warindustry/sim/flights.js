@@ -194,7 +194,7 @@ function shootDown(state, turret, f) {
 
 // Planes come before everything else, and a turret needs a single shot for each. Returns whether there is one to shoot at
 export function shootPlanes(state, turret, weapon, dt) {
-	const planes = weapon.antiAir ? state.flights.filter(f => f.owner !== turret.owner && f.fall === null && gap(f, turret) <= weapon.range) : []
+	const planes = weapon.antiAir ? state.flights.filter(f => f.owner !== turret.owner && f.fall === null && !state.players[f.owner].mods.immortal && gap(f, turret) <= weapon.range) : []
 	if (!planes.length) {
 		return false
 	}

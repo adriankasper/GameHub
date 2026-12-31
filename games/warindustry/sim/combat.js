@@ -102,8 +102,9 @@ export function damage(state, target, amount, shooterId, by) {
 	if (state.winner !== null || target.hp <= 0) {
 		return
 	}
-	state.players[by].stats.damage += Math.min(amount, target.hp)
-	target.hp -= amount
+	const dealt = state.players[target.owner].mods.immortal ? 0 : amount
+	state.players[by].stats.damage += Math.min(dealt, target.hp)
+	target.hp -= dealt
 	target.hitBy = shooterId
 	target.hitAt = state.time
 	if (target.hp <= 0) {
@@ -173,8 +174,8 @@ export function stepShells(state, dt) {
 		for (const player of [0, 1, SPECTATORS]) {
 			const sees = player === SPECTATORS || seesGround(viewers(state, player), at.x, at.z)
 			if (sees || player === shell.owner) {
-				// The owner sees their shell land in the fog, but can't hear it
-				tell(state, player, {type: 'boom', ...at, size: 5, unseen: !sees})
+				// The owner always notices, even in the fog. It tells nothing about what was hit
+				tell(state, player, {type: 'boom', ...at, size: 5})
 			}
 		}
 		eachCellNear(at.x, at.z, clears, i => {

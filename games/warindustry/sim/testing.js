@@ -1,0 +1,93 @@
+// The testing mode: both players may change the match while it runs, to try out mechanics and balance.
+// Only reached when the match was started with it, see onAction
+import {HQ, MODS, PACES, SETTINGS, STRUCTURES, UNFINISHED, VEHICLES} from '../data.js'
+import {cellAt, cellX, cellZ, inside} from './grid.js'
+import {clearSite} from './combat.js'
+import {launch} from './flights.js'
+import {nearestFree} from './path.js'
+import {createUnit} from './units.js'
+import {explore, updateVision, viewers} from './vision.js'
+
+// More would only make the match stutter
+const MOST_UNITS = 300
+const GIFT = 1000
+
+const isPlayer = player => player === 0 || player === 1
+const isPoint = (x, z) => Number.isFinite(x) && Number.isFinite(z)
+
+const DO = {
+	mod(state, {player, mod, on}) {
+		if (isPlayer(player) && Object.hasOwn(MODS, mod)) {
+			state.players[player].mods[mod] = on === true
+		}
+	},
+	// Materials income or production speed of one player
+	rate(state, {player, rate, value}) {
+		if (isPlayer(player) && ['income', 'speed'].includes(rate) && SETTINGS[rate].options.includes(value)) {
+			state.players[player][rate] = value
+		}
+	},
+	give(state, {player}) {
+		if (isPlayer(player)) {
+			state.players[player].materials += GIFT
+		}
+	},
+	heal(state, {player}) {
+		if (isPlayer(player)) {
+			state.hqs[player].hp = HQ.hp
+			state.units.filter(u => u.owner === player).forEach(u => u.hp = VEHICLES[u.type].hp)
+			state.sites.filter(s => s.owner === player).forEach(s => s.hp = STRUCTURES[s.kind].hp * (s.status === 'active' ? 1 : UNFINISHED.hp))
+		}
+	},
+	// Planes fly to that place, everything else appears there
+	spawn(state, {player, vehicle, x, z}) {
+		if (!isPlayer(player) || !Object.hasOwn(VEHICLES, vehicle) || !isPoint(x, z) || state.units.length + state.flights.length >= MOST_UNITS) {
+			return
+		}
+		if (VEHICLES[vehicle].flight) {
+			launch(state, player, vehicle, x, z)
+			return
+		}
+		const at = inside(x, z)
+		const taken = i => state.units.some(u => cellAt(u.x, u.z) === i)
+		const cell = nearestFree(state.blocked.map((b, i) => b || +taken(i)), cellAt(at.x, at.z))
+		const unit = createUnit(vehicle, player, cellX(cell), cellZ(cell))
+		unit.cargo = VEHICLES[vehicle].cargo ?? 0
+		state.units.push(unit)
+	},
+	// A finished building on a forward position, or none
+	site(state, {player, site, kind}) {
+		const place = state.sites.find(s => s.id === site)
+		if (!place || kind !== null && !(isPlayer(player) && Object.hasOwn(STRUCTURES, kind))) {
+			return
+		}
+		clearSite(place)
+		if (kind) {
+			Object.assign(place, {owner: player, kind, status: 'active', progress: 1, delivered: STRUCTURES[kind].cost, hp: STRUCTURES[kind].hp, aim: player ? -Math.PI / 2 : Math.PI / 2})
+		}
+	},
+	remove(state, {id}) {
+		state.units = state.units.filter(u => u.id !== id)
+	},
+	pace(state, {value}) {
+		if (PACES.includes(value)) {
+			state.pace = value
+		}
+	},
+	computer(state, {on}) {
+		if (state.ai) {
+			state.ai.off = on !== true
+		}
+	}
+}
+
+export function testAction(state, action) {
+	if (Object.hasOwn(DO, action.do)) {
+		DO[action.do](state, action)
+		// Right away, because the match may be paused
+		updateVision(state)
+		for (const player of [0, 1]) {
+			explore(state, player, viewers(state, player))
+		}
+	}
+}

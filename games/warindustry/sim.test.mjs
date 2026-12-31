@@ -1,6 +1,6 @@
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
-import {createState, onAction, tick} from './sim/index.js'
+import {begin, createState, onAction, tick} from './sim/index.js'
 import {view} from './sim/view.js'
 import {createUnit} from './sim/units.js'
 import {explode} from './sim/combat.js'
@@ -10,9 +10,16 @@ import {createAI, think} from './sim/ai.js'
 import {updateVision} from './sim/vision.js'
 import {CELLS, FIELD, FOREST, LAKE, angleTo, cellAt} from './sim/grid.js'
 import {MARGIN, readRow} from './sim/land.js'
-import {AI, HQ, MACHINES, RULES, STRUCTURES, VEHICLES} from './data.js'
+import {AI, HQ, MACHINES, RULES, SETTINGS, STRUCTURES, VEHICLES} from './data.js'
 
 const PLAYERS = [{id: 'a'}, {id: 'b'}]
+
+// Two players, with the normal settings
+function newMatch(seed, settings) {
+	const state = createState(['a', 'b'], seed)
+	begin(state, null, settings)
+	return state
+}
 
 // What a view says about one row of the map. below: also the hidden edge beyond the explored land
 function rowOf({terrain}, r, below = false) {
@@ -28,7 +35,7 @@ function placeFree(state, id) {
 
 // An empty field without starting units, so nothing random gets in the way
 function setup() {
-	const state = createState(['a', 'b'], 1)
+	const state = newMatch(1)
 	state.units = []
 	state.terrain.fill(FIELD)
 	state.blocked.fill(0)
@@ -54,14 +61,14 @@ const order = (state, id, units, name, extra) => act(state, id, {type: 'order', 
 const near = (unit, x, z, d) => Math.hypot(unit.x - x, unit.z - z) <= d
 
 test('the state survives JSON', () => {
-	const state = createState(['a', 'b'], 5)
+	const state = newMatch(5)
 	run(state, 5)
 	assert.deepEqual(JSON.parse(JSON.stringify(state)), state)
 })
 
 test('vehicles cross real maps without entering lakes', () => {
 	for (let seed = 0; seed < 8; seed++) {
-		const state = createState(['a', 'b'], seed)
+		const state = newMatch(seed)
 		const mine = state.units.filter(u => u.owner === 0)
 		order(state, 'a', mine, 'retreat', {x: 160, z: 60})
 		for (let i = 0; i < 800; i++) {
@@ -136,7 +143,7 @@ test('recon planes see into forests, radio stations do not', () => {
 })
 
 test('nothing hidden is sent to the other player', () => {
-	const state = createState(['a', 'b'], 3)
+	const state = newMatch(3)
 	const [, mine] = [state.units.filter(u => u.owner === 0), state.units.filter(u => u.owner === 1)]
 	act(state, 'b', {type: 'plan', site: 's5', kind: 'radio'})
 	state.players[1].ready.push({id: 'secretready', type: 'tank'})
@@ -375,7 +382,7 @@ test('cheap vehicles do not starve an expensive one', () => {
 })
 
 test('the first three machines are free, finished and placed by the player', () => {
-	const state = createState(['a', 'b'], 1)
+	const state = newMatch(1)
 	const me = state.players[0]
 	assert.equal(me.machines.length, 0)
 	act(state, 'a', {type: 'build', machine: 'light', x: 5, y: 4, turned: true})
@@ -387,7 +394,7 @@ test('the first three machines are free, finished and placed by the player', () 
 })
 
 test('spectators see both sides', () => {
-	const state = createState(['a', 'b'], 3)
+	const state = newMatch(3)
 	placeFree(state, 'a')
 	placeFree(state, 'b')
 	state.players[1].ready.push({id: 'r', type: 'tank'})
@@ -404,7 +411,7 @@ test('spectators see both sides', () => {
 })
 
 test('a late spectator gets all discovered land at once', () => {
-	const state = createState(['a', 'b'], 1)
+	const state = newMatch(1)
 	order(state, 'a', state.units.filter(u => u.owner === 0), 'retreat', {x: 0, z: 0})
 	run(state, 40)
 	const [a, b] = state.players
@@ -417,7 +424,7 @@ test('a late spectator gets all discovered land at once', () => {
 })
 
 test('uncovered land keeps its shape: its surroundings are known in advance, and nothing beyond them', () => {
-	const state = createState(['a', 'b'], 3)
+	const state = newMatch(3)
 	const jeeps = state.units.filter(u => u.owner === 0)
 	order(state, 'a', jeeps, 'retreat', {x: -100, z: 0})
 	const {known} = state.players[0]
@@ -448,7 +455,7 @@ test('uncovered land keeps its shape: its surroundings are known in advance, and
 
 test('uneven timers never leave rows of land out', () => {
 	for (const ms of [100, 109.4, 110, 1000]) {
-		const state = createState(['a', 'b'], 1)
+		const state = newMatch(1)
 		// Even if every whole map got lost
 		for (let i = 0; i < 10; i++) {
 			view(state, 'late')
@@ -523,7 +530,7 @@ test('shots and explosions are only heard by those who see them', () => {
 	assert.equal(heard(0)[0].by, 'artillery')
 	assert.equal(heard(1).length, 0, 'the target never learns about the shot')
 
-	// Bombarding the fog: visible to the owner, but marked as out of earshot
+	// Bombarding the fog: only the owner notices
 	const blind = setup()
 	const lone = add(blind, 'artillery', 0, -60, 0)
 	order(blind, 'a', [lone], 'bombard', {x: 0, z: 0})
@@ -531,7 +538,7 @@ test('shots and explosions are only heard by those who see them', () => {
 	for (let i = 0; i < 200 && !booms(0).length; i++) {
 		tick(blind, 0.1, PLAYERS)
 	}
-	assert.equal(booms(0)[0].unseen, true)
+	assert.equal(booms(0).length, 1)
 	assert.equal(booms(1).length, 0)
 })
 
@@ -544,9 +551,9 @@ test('a landing shell is heard by everyone who sees the spot', () => {
 	for (let i = 0; i < 200 && !booms(1).length; i++) {
 		tick(state, 0.1, PLAYERS)
 	}
-	assert.equal(booms(1)[0].unseen, false, 'without seeing the artillery')
+	assert.equal(booms(1).length, 1, 'without seeing the artillery')
 	assert.equal(state.players[1].events.filter(e => e.type === 'shot').length, 0)
-	assert.equal(booms(0)[0].unseen, true, 'the owner has nobody there')
+	assert.equal(booms(0).length, 1, 'the owner has nobody there')
 })
 
 test('a hit from out of sight does not tell what fired', () => {
@@ -567,7 +574,7 @@ test('a hit from out of sight does not tell what fired', () => {
 // A lone player who does nothing, against the computer
 function alone(level, seconds, check) {
 	const state = createState(['a'], 2)
-	act(state, 'a', {type: 'opponent', level})
+	act(state, 'a', {type: 'start', level})
 	for (let i = 0; i < seconds * 10 && state.winner === null; i++) {
 		tick(state, 0.1, [PLAYERS[0]])
 		check?.(state)
@@ -582,11 +589,11 @@ test('a lone player picks the opponent before the match starts', () => {
 	placeFree(state, 'a')
 	assert.equal(state.players[0].machines.length, 0)
 	for (const level of ['toString', undefined, 5]) {
-		act(state, 'a', {type: 'opponent', level})
+		act(state, 'a', {type: 'start', level})
 		assert.ok(state.choosing)
 	}
-	act(state, 'a', {type: 'opponent', level: 'medium'})
-	act(state, 'a', {type: 'opponent', level: 'easy'})
+	act(state, 'a', {type: 'start', level: 'medium'})
+	act(state, 'a', {type: 'start', level: 'easy'})
 	run(state, 2, [PLAYERS[0]])
 	assert.deepEqual([view(state, 'a').choosing, view(state, 'a').ai], [false, 'medium'], 'and cannot change it later')
 	assert.ok(state.time > 1)
@@ -595,10 +602,11 @@ test('a lone player picks the opponent before the match starts', () => {
 	assert.deepEqual([state.round, state.choosing, state.ai], [1, true, null])
 })
 
-test('a lone player can play without any costs, the computer still pays', () => {
+test('free materials in testing mode, only for whom they are switched on', () => {
 	const state = createState(['a'], 1)
-	act(state, 'a', {type: 'opponent', level: 'medium', noCost: true})
-	assert.deepEqual(state.players.map(p => p.noCost), [true, false])
+	act(state, 'a', {type: 'start', level: 'medium', settings: {testing: true}})
+	act(state, 'a', {type: 'test', do: 'mod', player: 0, mod: 'materials', on: true})
+	assert.deepEqual(state.players.map(p => p.mods.materials), [true, false])
 	const me = state.players[0]
 	placeFree(state, 'a')
 	me.materials = 0
@@ -619,13 +627,151 @@ test('a lone player can play without any costs, the computer still pays', () => 
 	act(state, 'a', {type: 'demolish', id: heavy.id})
 	assert.ok(state.units.some(u => u.owner === 0 && u.type === 'truck'))
 	assert.equal(me.materials, 0, 'and nothing is paid back')
-	assert.ok(view(state, 'a').me.noCost && state.players[1].machines.some(m => m.cost))
+	assert.ok(view(state, 'a').me.mods.materials && state.players[1].machines.some(m => m.cost))
 })
 
-test('two players never get a computer opponent', () => {
-	const state = createState(['a', 'b'], 1)
-	act(state, 'a', {type: 'opponent', level: 'hard', noCost: true})
-	assert.deepEqual([state.choosing, state.ai, state.players[0].noCost], [false, null, false])
+test('the host sets up a match of two, with the same settings for both', () => {
+	const state = createState(['a', 'b'], 1, 'b')
+	const setup = {income: 2, speed: 3, materials: 1000, army: 7, nonsense: 1}
+	run(state, 2)
+	assert.deepEqual([state.time, view(state, 'a').chooser, view(state, 'a').choosing], [0, 1, true])
+	act(state, 'a', {type: 'start', level: null, settings: setup})
+	assert.ok(state.choosing, 'only the host may')
+	act(state, 'b', {type: 'start', level: 'hard', settings: setup})
+	assert.deepEqual([state.choosing, state.ai], [false, null], 'never a computer opponent')
+	assert.deepEqual(state.settings, {income: 2, speed: 3, materials: 1000, army: SETTINGS.army.start, testing: false})
+	assert.ok(state.players.every(me => me.materials === 1000 && me.income === 2))
+	act(state, 'a', {type: 'test', do: 'give', player: 0})
+	assert.equal(state.players[0].materials, 1000, 'no testing without testing mode')
+	// A host who only watches leaves it to the first player
+	assert.equal(view(createState(['a', 'b'], 1, 'c'), 'c').chooser, 0)
+	state.winner = 0
+	act(state, 'a', {type: 'rematch'})
+	act(state, 'b', {type: 'rematch'})
+	assert.deepEqual([state.choosing, view(state, 'a').chooser], [true, 1], 'a rematch asks again')
+})
+
+test('income and speed settings', () => {
+	const earned = {}
+	for (const income of [1, 3]) {
+		const state = newMatch(1, {income, speed: income})
+		const me = state.players[0]
+		placeFree(state, 'a')
+		me.materials = 0
+		run(state, 10)
+		earned[income] = me.materials
+		me.materials = 200
+		act(state, 'a', {type: 'queue', id: me.machines[2].id, vehicle: 'jeep'})
+		run(state, VEHICLES.jeep.time / 3 + 0.3)
+		assert.equal(me.ready.length, income === 3 ? 1 : 0)
+	}
+	assert.ok(Math.abs(earned[3] - 3 * earned[1]) < 0.01)
+})
+
+// Anyone may change both sides
+function testMatch() {
+	const state = newMatch(1, {testing: true})
+	state.units = []
+	state.terrain.fill(FIELD)
+	state.blocked.fill(0)
+	const test = action => act(state, 'b', {type: 'test', ...action})
+	return {state, test, mod: (player, mod, on = true) => test({do: 'mod', player, mod, on})}
+}
+
+test('testing mode: vehicles, positions and gifts', () => {
+	const {state, test} = testMatch()
+	for (let i = 0; i < 3; i++) {
+		test({do: 'spawn', player: 0, vehicle: 'tank', x: 10, z: 10})
+	}
+	assert.equal(new Set(state.units.map(u => cellAt(u.x, u.z))).size, 3, 'not into each other')
+	assert.ok(state.units.every(u => u.owner === 0 && near(u, 10, 10, 6)))
+	test({do: 'spawn', player: 0, vehicle: 'truck', x: 10, z: 10})
+	assert.equal(state.units[3].cargo, VEHICLES.truck.cargo)
+	test({do: 'spawn', player: 1, vehicle: 'recon', x: 0, z: 0})
+	assert.deepEqual([state.flights[0].type, state.flights[0].owner], ['recon', 1])
+	const site = state.sites.find(s => s.centre)
+	test({do: 'site', player: 1, site: site.id, kind: 'turret'})
+	assert.deepEqual([site.owner, site.kind, site.status, site.hp], [1, 'turret', 'active', STRUCTURES.turret.hp])
+	test({do: 'site', site: site.id, kind: null})
+	assert.deepEqual([site.owner, site.kind], [null, null])
+	state.units[0].hp = 1
+	test({do: 'heal', player: 0})
+	assert.equal(state.units[0].hp, VEHICLES.tank.hp)
+	test({do: 'remove', id: state.units[0].id})
+	assert.equal(state.units.length, 3)
+	const before = state.players[1].materials
+	test({do: 'give', player: 1})
+	assert.ok(state.players[1].materials > before)
+	const copy = JSON.stringify(state)
+	for (const wrong of [{do: 'toString'}, {do: 'spawn', player: 5, vehicle: 'tank', x: 0, z: 0}, {do: 'spawn', player: 0, vehicle: 'toString', x: 0, z: 0}, {do: 'spawn', player: 0, vehicle: 'tank', x: null, z: 0},
+		{do: 'mod', player: 0, mod: 'constructor', on: true}, {do: 'rate', player: 0, rate: 'income', value: 99}, {do: 'site', player: 0, site: 'x', kind: 'turret'}, {do: 'pace', value: -1}]) {
+		test(wrong)
+	}
+	assert.equal(JSON.stringify(state), copy)
+	run(state, 1)
+	assert.deepEqual(JSON.parse(JSON.stringify(state)), state)
+})
+
+test('testing mode: switches for each player', () => {
+	const {state, test, mod} = testMatch()
+	const [me, other] = state.players
+	placeFree(state, 'a')
+	placeFree(state, 'b')
+	// No fog, for one side only
+	const hidden = add(state, 'jeep', 1, 0, 0)
+	state.terrain[cellAt(0, 0)] = FOREST
+	const sees = id => view(state, id).units.some(u => u.id === hidden.id)
+	run(state, 0.3)
+	assert.ok(!sees('a'))
+	mod(0, 'sight')
+	assert.ok(sees('a') && me.known.every(Boolean) && !other.known.every(Boolean))
+	mod(0, 'sight', false)
+	assert.ok(!sees('a'))
+	// Building at once, without power and limits
+	mod(0, 'instant')
+	mod(0, 'materials')
+	mod(0, 'power')
+	mod(0, 'limits')
+	me.machines = me.machines.filter(m => m.type === 'light')
+	for (let i = 0; i < 8; i++) {
+		act(state, 'a', {type: 'queue', id: me.machines[0].id, vehicle: 'jeep'})
+	}
+	act(state, 'a', {type: 'build', machine: 'heavy', x: 0, y: 4, turned: false})
+	run(state, 1)
+	assert.equal(me.ready.length, 8, 'more than the stock allows')
+	assert.equal(me.machines.at(-1).built, 1)
+	assert.ok(armyLimit(me) > 100 && armyLimit(other) === SETTINGS.army.start)
+	// Invincible
+	mod(1, 'immortal')
+	const tank = add(state, 'tank', 0, 0, 10)
+	run(state, 10)
+	assert.equal(hidden.hp, VEHICLES.jeep.hp)
+	mod(1, 'immortal', false)
+	run(state, 10)
+	assert.ok(!state.units.includes(hidden) && state.units.includes(tank))
+	test({do: 'rate', player: 1, rate: 'income', value: 5})
+	assert.deepEqual([me.income, other.income], [1, 5])
+	assert.deepEqual(view(state, 'a').testing.players[1].income, 5)
+	assert.deepEqual(JSON.parse(JSON.stringify(state)), state)
+})
+
+test('testing mode: time and the computer opponent', () => {
+	const {state, test} = testMatch()
+	const passed = pace => {
+		test({do: 'pace', value: pace})
+		const {time} = state
+		run(state, 5)
+		return Math.round(state.time - time)
+	}
+	assert.deepEqual([0, 1, 4].map(passed), [0, 5, 20])
+	const alone = createState(['a'], 1)
+	act(alone, 'a', {type: 'start', level: 'hard', settings: {testing: true}})
+	act(alone, 'a', {type: 'test', do: 'computer', on: false})
+	run(alone, 20, [PLAYERS[0]])
+	assert.equal(alone.players[1].machines.length, 0)
+	act(alone, 'a', {type: 'test', do: 'computer', on: true})
+	run(alone, 5, [PLAYERS[0]])
+	assert.ok(alone.players[1].machines.length)
 })
 
 test('practice leaves the enemy base empty', () => {
@@ -905,14 +1051,14 @@ test('artillery with more orders moves on after a few shots, and one truck after
 test('motor pools make room for more vehicles, and cannot be sold while they are needed', () => {
 	const state = setup()
 	const me = state.players[0]
-	me.noCost = true
+	me.mods.materials = true
 	const spots = [[0, 3], [2, 3], [4, 3], [6, 3], [8, 3]]
 	spots.forEach(([x, y]) => act(state, 'a', {type: 'build', machine: 'pool', x, y, turned: false}))
 	const pools = me.machines.filter(m => m.type === 'pool')
 	assert.equal(pools.length, MACHINES.pool.most)
-	assert.equal(armyLimit(me), RULES.unitCap, 'not before they are finished')
+	assert.equal(armyLimit(me), SETTINGS.army.start, 'not before they are finished')
 	run(state, MACHINES.pool.time + 1)
-	assert.equal(view(state, 'a').me.armyLimit, RULES.unitCap + 4 * MACHINES.pool.army)
+	assert.equal(view(state, 'a').me.armyLimit, SETTINGS.army.start + 4 * MACHINES.pool.army)
 	assert.equal(stockLimit(me, 'jeep'), VEHICLES.jeep.stock + 4 * MACHINES.pool.stock)
 	while (state.units.length < armyLimit(me) - 1) {
 		add(state, 'jeep', 0, -100, 60)
@@ -996,7 +1142,7 @@ test('supplies need a decision first, and it is asked for again after a loss', (
 })
 
 test('when the match is over everyone sees everything', () => {
-	const state = createState(['a', 'b'], 3)
+	const state = newMatch(3)
 	placeFree(state, 'b')
 	run(state, 1)
 	assert.equal(view(state, 'a').stats, null)
@@ -1055,7 +1201,7 @@ test('vehicles drive to the rally point of their factory on their own', () => {
 	assert.ok(near(state.units[2], 0, 30, 15), 'starts from the nearest depot')
 	act(state, 'a', {type: 'rally', id: light.id})
 	assert.equal(light.rally, null)
-	while (state.units.length < RULES.unitCap) {
+	while (state.units.length < SETTINGS.army.start) {
 		add(state, 'jeep', 0, -100, 60)
 	}
 	me.ready.push({id: 'late', type: 'jeep', from: light.id})
@@ -1071,12 +1217,12 @@ test('vehicles drive to the rally point of their factory on their own', () => {
 test('a full army does not stop production, only a full stock does', () => {
 	const state = setup()
 	const me = state.players[0]
-	me.noCost = true
+	me.mods.materials = true
 	const light = me.machines.find(m => m.type === 'light')
 	const waiting = type => me.ready.filter(r => r.type === type).length
 	act(state, 'a', {type: 'repeat', id: light.id, on: true})
 	act(state, 'a', {type: 'queue', id: light.id, vehicle: 'jeep'})
-	while (state.units.length < RULES.unitCap) {
+	while (state.units.length < SETTINGS.army.start) {
 		add(state, 'jeep', 0, -100, 60)
 	}
 	run(state, VEHICLES.jeep.time * VEHICLES.jeep.stock + 1)
@@ -1102,7 +1248,7 @@ test('a full army does not stop production, only a full stock does', () => {
 test('two factories do not go over a stock limit together', () => {
 	const state = setup()
 	const me = state.players[0]
-	me.noCost = true
+	me.mods.materials = true
 	act(state, 'a', {type: 'build', machine: 'light', x: 0, y: 3, turned: false})
 	run(state, MACHINES.light.time + 1)
 	for (const light of me.machines.filter(m => m.type === 'light')) {

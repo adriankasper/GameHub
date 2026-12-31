@@ -3,12 +3,14 @@ import {CELLS} from '../sim/grid.js'
 import {readRow} from '../sim/land.js'
 import {AI, MAP, VEHICLES} from '../data.js'
 import {FACTORY_VIEW, createScene, facing} from './scene.js'
+import {isCrossing} from './roads.js'
 import {createActors} from './actors.js'
 import {createBases} from './base.js'
 import {createFog} from './fog.js'
 import {createInput} from './input.js'
 import {createMinimap} from './minimap.js'
 import {createSound} from './sound.js'
+import {unusual} from './settings.js'
 import {createUI} from './ui.js'
 import {iconStyles} from './icons.js'
 
@@ -183,6 +185,10 @@ export function mount(el, {state, players, spectators, selfId, send, leave, endG
 			alert = null
 			dirty = true
 		}
+		if (game.view.choosing && !next.choosing) {
+			// Everyone should know when a match is not a normal one
+			unusual(next.settings).forEach(text => ui.toast(text, 'good'))
+		}
 		game.view = next
 		world.openCompounds(game.watching)
 		nameOpponent(next)
@@ -201,7 +207,7 @@ export function mount(el, {state, players, spectators, selfId, send, leave, endG
 			})
 		}
 		for (const point of next.roads) {
-			const key = point.length > 2 ? `${point[0]},${point[1]}` : `crossing ${point}`
+			const key = isCrossing(point) ? `crossing ${point.slice(-2)}` : `${point[0]},${point[1]}`
 			dirty ||= !roads.has(key)
 			roads.set(key, point)
 		}
@@ -213,7 +219,7 @@ export function mount(el, {state, players, spectators, selfId, send, leave, endG
 		if (!game.selection.size || game.watching) {
 			game.arming = false
 		}
-		if (game.tool && game.watching || game.tool?.type === 'flight' && !next.me?.ready.some(r => r.type === game.tool.vehicle) || game.tool?.type === 'order' && !game.selection.size) {
+		if (game.tool && game.watching || game.tool?.player !== undefined && !next.testing || game.tool?.type === 'flight' && !next.me?.ready.some(r => r.type === game.tool.vehicle) || game.tool?.type === 'order' && !game.selection.size) {
 			game.tool = null
 		}
 		for (const event of next.events) {
@@ -254,7 +260,7 @@ export function mount(el, {state, players, spectators, selfId, send, leave, endG
 		actors.draw(dt)
 		bases.draw(dt)
 		if (sinceMap > 0.05) {
-			if (fog.draw(known, sinceMap, game.view.winner !== null)) {
+			if (fog.draw(known, sinceMap, game.view.winner !== null || !!game.view.me?.mods.sight)) {
 				world.setFog(fog.cover)
 			}
 			minimap.draw(game.view, world.look, alert?.until > now ? alert : null)

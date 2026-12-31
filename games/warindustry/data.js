@@ -6,7 +6,6 @@ export const HQ_X = 200
 export const TERRAIN_SPEED = [1, 0.6, 1.4, 0] // field, forest, road, lake
 
 export const RULES = {
-	unitCap: 40, // vehicles on the battlefield, motor pools add to it. Those waiting to be deployed have their own limits, see stock
 	orderQueue: 10, // how many orders can wait behind the current one
 	bombardShots: 4, // artillery with more orders waiting moves on after these
 	closeDetect: 5, // the only way to spot a vehicle in a forest
@@ -86,6 +85,25 @@ export const FACTORY = {
 	// Free and finished at once, the player picks the spots
 	start: ['generator', 'extractor', 'light']
 }
+
+// What whoever sets up a match can choose, for both sides alike. start is what the game is balanced for
+export const SETTINGS = {
+	income: {name: 'Materials income', about: 'What extractors and forward positions earn', options: [0.5, 1, 1.5, 2, 3, 5], start: 1, unit: '×'},
+	speed: {name: 'Production speed', about: 'How fast machines, vehicles and forward positions are built', options: [0.5, 1, 1.5, 2, 3], start: 1, unit: '×'},
+	materials: {name: 'Starting materials', about: 'Only 500 fit into the storage. With more, nothing is earned until some is spent', options: [300, 500, 1000, 2000], start: 300, unit: ''},
+	army: {name: 'Army size', about: 'Vehicles on the battlefield, motor pools add to it', options: [20, 40, 60, 80], start: 40, unit: ''}
+}
+
+// Testing mode: what can be switched on for each player, and how fast time can pass
+export const MODS = {
+	materials: {name: 'Free materials', about: 'Machines, vehicles and supplies cost nothing'},
+	power: {name: 'Free power', about: 'Machines always have power'},
+	sight: {name: 'No fog of war', about: 'Sees the whole map, even into forests. Vehicles see it as well and shoot at everything in range'},
+	instant: {name: 'Instant building', about: 'Machines, vehicles and forward positions are finished at once'},
+	limits: {name: 'No limits', about: 'Any number of vehicles and motor pools'},
+	immortal: {name: 'Invincible', about: 'Vehicles, planes, positions and the HQ take no damage'}
+}
+export const PACES = [0, 0.5, 1, 2, 4]
 
 // costStep: how much more each further one costs. With 150 and 75, opening with five extractors beat everything else.
 // Now one or two with an early forward position do better, and more only pay off later

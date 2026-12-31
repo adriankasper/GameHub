@@ -178,8 +178,31 @@ export function createInput(root, world, actors, game) {
 		return {type: machine, turned, x: Math.round(cell.x - w / 2), y: Math.round(cell.y - h / 2)}
 	}
 
+	// Tools of the testing mode stay until they are put away
+	function useTestTool({type, player, vehicle, kind}, x, y) {
+		const at = world.pick(x, y)
+		const site = siteAt(x, y)
+		if (type === 'spawn' && at) {
+			game.act({type: 'test', do: 'spawn', player, vehicle, ...at})
+			actors.ping(at.x, at.z, 'move')
+		} else if (type === 'found' && site) {
+			game.act({type: 'test', do: 'site', player, site: site.id, kind})
+		} else if (type === 'erase') {
+			const unit = nearest(game.view.units, x, y, Math.max(16, scale() * 2.5))
+			if (unit) {
+				game.act({type: 'test', do: 'remove', id: unit.id})
+			} else if (site) {
+				game.act({type: 'test', do: 'site', site: site.id, kind: null})
+			}
+		}
+	}
+
 	function useTool(x, y, keep) {
 		const {tool} = game
+		if (['spawn', 'found', 'erase'].includes(tool.type)) {
+			useTestTool(tool, x, y)
+			return
+		}
 		if (tool.type === 'order') {
 			const site = tool.order === 'supply' && siteAt(x, y)
 			if (site) {

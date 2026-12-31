@@ -1,5 +1,5 @@
 // The whole match. Runs on the host only; players see it through view.js
-import {AI, HQ, HQ_X, MACHINES, RULES, VEHICLES, STRUCTURES} from '../data.js'
+import {AI, HQ, HQ_X, MACHINES, RULES, SETTINGS, VEHICLES, STRUCTURES} from '../data.js'
 import {CELLS, cellAt, cellX, cellZ, inside} from './grid.js'
 import {generateMap} from './map.js'
 import {roadPoints} from './roadlines.js'
@@ -12,16 +12,21 @@ import {createSite, plannedKind, stepBuildings, stepRepairs} from './sites.js'
 import {tell} from './events.js'
 import {assignWrecks, stepWrecks, unloadOrder} from './salvage.js'
 import {createAI, think} from './ai.js'
+import {testAction} from './testing.js'
 import {armyLimit, cancel, createFactory, demolish, enqueue, isInUse, loadPrice, place, rally, repeat, stepFactory, toggle} from './factory.js'
 
 const STEP = 0.1
 
-export function createState(seats = [], seed = Math.floor(Math.random() * 1e9)) {
+// host: who sets up the match. If they only watch, the first player does
+export function createState(seats = [], seed = Math.floor(Math.random() * 1e9), host = null) {
 	const map = generateMap(seed)
 	const state = {
 		ids: [seats[0] ?? null, seats[1] ?? null],
-		// A lone player first picks an opponent, the match waits for that
-		choosing: !!seats[0] && !seats[1],
+		host,
+		// Someone first chooses the settings, and a lone player an opponent. The match waits for that
+		choosing: true,
+		settings: null,
+		pace: 1, // how fast time passes, only changes in testing mode
 		// The computer opponent, or null. Without one the enemy base stays empty
 		ai: null,
 		round: 0,
@@ -51,6 +56,18 @@ export function createState(seats = [], seed = Math.floor(Math.random() * 1e9)) 
 	}
 	updateVision(state)
 	return state
+}
+
+// The seat of whoever chooses the settings
+export const chooser = state => state.host && state.ids[1] === state.host ? 1 : 0
+
+// Only what is on offer. Anything else becomes the normal value
+export function begin(state, level = null, chosen = {}) {
+	const settings = Object.fromEntries(Object.entries(SETTINGS).map(([name, {options, start}]) => [name, options.includes(chosen?.[name]) ? chosen[name] : start]))
+	state.settings = {...settings, testing: chosen?.testing === true}
+	state.players.forEach(me => Object.assign(me, settings))
+	state.choosing = false
+	state.ai = level && createAI(level)
 }
 
 // New vehicles appear on the side facing the enemy
@@ -93,7 +110,7 @@ export function tick(state, dt, players) {
 		state.reason = 'left'
 	}
 	// Equal steps keep results independent of how evenly the browser calls us
-	state.rest += dt
+	state.rest += dt * state.pace
 	while (state.rest >= STEP - 1e-6) {
 		state.rest -= STEP
 		if (state.winner === null && !state.choosing) {
@@ -246,15 +263,17 @@ export function onAction(state, playerId, action) {
 		if (state.winner !== null && !state.votes.includes(player)) {
 			state.votes.push(player)
 			if (state.votes.length === state.ids.filter(Boolean).length) {
-				Object.assign(state, createState(state.ids), {round: state.round + 1})
+				Object.assign(state, createState(state.ids, undefined, state.host), {round: state.round + 1})
 			}
 		}
 	} else if (state.choosing) {
-		if (action.type === 'opponent' && (action.level === null || Object.hasOwn(AI, action.level))) {
-			state.choosing = false
-			state.ai = action.level && createAI(action.level)
-			// Only for the player, the computer still pays for everything
-			state.players[player].noCost = action.noCost === true
+		const alone = !state.ids[1]
+		if (action.type === 'start' && player === chooser(state) && (!alone || action.level === null || Object.hasOwn(AI, action.level))) {
+			begin(state, alone ? action.level : null, action.settings)
+		}
+	} else if (action.type === 'test') {
+		if (state.settings.testing && state.winner === null) {
+			testAction(state, action)
 		}
 	} else if (state.winner === null && Object.hasOwn(ACTIONS, action.type)) {
 		ACTIONS[action.type](state, player, action)

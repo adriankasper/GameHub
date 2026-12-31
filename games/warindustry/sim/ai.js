@@ -1,6 +1,6 @@
 // The computer opponent for a lone player. It sends the same actions as a person and only uses what its side has seen.
 // What makes the difficulties different is in data.js
-import {AI, FACTORY, HQ, HQ_X, MACHINES, RULES, STRUCTURES, VEHICLES} from '../data.js'
+import {AI, FACTORY, HQ, HQ_X, MACHINES, SETTINGS, STRUCTURES, VEHICLES} from '../data.js'
 import {cellAt} from './grid.js'
 import {gap} from './combat.js'
 import {bomberTime, flightPath} from './flights.js'
@@ -33,6 +33,7 @@ const LOOKOUTS = [
 // JSON only, because it is part of the state
 export const createAI = level => ({
 	level,
+	off: false, // switched off in testing mode
 	next: 0,
 	heavies: 0, // how many were ordered, to go through the list
 	spotted: {}, // where visible enemies were at the last look, to see where they are heading
@@ -141,7 +142,7 @@ function manage(state, player, ai, level, enemies, danger, act) {
 	const guard = Math.min(level.guard * state.time / 60, ai.waves ? level.guardLimit : Infinity)
 	const weak = me.machines.some(m => m.type === 'heavy' && m.built >= 1) && worth(armed) < guard
 	// Motor pools make room for more
-	const most = level.army + armyLimit(me) - RULES.unitCap
+	const most = level.army + armyLimit(me) - SETTINGS.army.start
 	const crowded = armed.length >= most - 2
 	const expand = crowded && count(me.machines, m => m.type === 'pool') < level.pools && !isLimited(me, 'pool') && findSpot(me, 'pool')
 	const machine = danger || weak ? null : expand ? 'pool' : wantedMachine(me, due(level.machines, state.time))
@@ -404,7 +405,7 @@ function command(state, player, ai, level, supplied, threat, busy, act) {
 }
 
 export function think(state, player, ai, act) {
-	if (state.time < ai.next) {
+	if (ai.off || state.time < ai.next) {
 		return
 	}
 	const level = AI[ai.level]

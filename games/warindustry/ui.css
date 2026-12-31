@@ -659,3 +659,91 @@
 		max-height: calc(100% - 290px);
 	}
 }
+
+/* Match settings before the start */
+.wi-ui .wi-setup {
+	margin-top: 18px;
+}
+
+.wi-settings {
+	display: grid;
+	grid-template-columns: 1fr auto;
+	align-items: center;
+	gap: 8px 16px;
+}
+
+.wi-settings small {
+	display: block;
+}
+
+.wi-ui .wi-settings .wi-chips {
+	margin: 0;
+	justify-content: flex-end;
+}
+
+.wi-ui .wi-settings button {
+	min-width: 40px;
+	padding: 4px 8px;
+}
+
+/* The menu of the testing mode, between the numbers above and the minimap below */
+.wi-test {
+	position: absolute;
+	top: 62px;
+	left: 10px;
+	width: 278px;
+	max-height: calc(100% - 290px);
+	overflow-y: auto;
+	scrollbar-width: thin;
+	padding: 8px 12px;
+	box-sizing: border-box;
+	background: #161b15e8;
+	border: 1px solid #a8842c;
+	border-radius: 8px;
+	pointer-events: auto;
+}
+
+.wi-test section + section {
+	margin-top: 6px;
+	padding-top: 6px;
+	border-top: 1px solid #3b4438;
+}
+
+.wi-ui .wi-test button {
+	padding: 1px 7px;
+	font-size: 12px;
+}
+
+.wi-mods {
+	display: grid;
+	grid-template-columns: 1fr 58px 58px;
+	align-items: center;
+	gap: 2px 4px;
+	font-size: 13px;
+}
+
+.wi-mods b {
+	overflow: hidden;
+	text-align: center;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.wi-spawn {
+	display: grid;
+	grid-template-columns: repeat(6, 1fr);
+	gap: 4px;
+	margin-top: 4px;
+}
+
+.wi-spawn + .wi-spawn {
+	grid-template-columns: repeat(4, 1fr);
+}
+
+.wi-ui .wi-spawn button {
+	padding: 5px 2px;
+}
+
+.testing .wi-toasts {
+	left: 298px;
+}

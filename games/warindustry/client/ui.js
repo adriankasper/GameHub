@@ -1,9 +1,10 @@
 // The panels around the battlefield. Everything here is drawn from the player's own view
-import {AI, FACTORY, HQ, MACHINES, RULES, STRUCTURES, VEHICLES} from '../data.js'
-import {canRally, isInUse, isLimited, isWorking, loadPrice, price, salvage, siteIncome, stockLimit, vehiclePrice} from '../sim/factory.js'
+import {AI, FACTORY, HQ, MACHINES, RULES, SETTINGS, STRUCTURES, VEHICLES} from '../data.js'
+import {UNLIMITED, canRally, isInUse, isLimited, isWorking, loadPrice, price, salvage, siteIncome, stockLimit, vehiclePrice} from '../sim/factory.js'
 import {fullHealth} from '../sim/sites.js'
 import {summary} from './summary.js'
-import {saveSetting, settings} from './settings.js'
+import {matchSettings, saveSetting, settings} from './settings.js'
+import {testMenu} from './testing.js'
 import {GROUPS, LOUDEST} from './sound.js'
 
 const BUILD_GROUPS = [['Economy and army', ['extractor', 'generator', 'storage', 'pool']], ['Vehicle factories', ['light', 'heavy', 'aircraft']]]
@@ -39,6 +40,11 @@ const TOOL_HINTS = {
 	retreat: 'Click a safe place. Units hold their fire until they arrive',
 	bombard: 'Click a target within 70 m, even in the fog. Keeps firing until ordered otherwise'
 }
+const TEST_HINTS = {
+	spawn: 'Click where it should appear. Planes fly there from their HQ',
+	found: 'Click a forward position',
+	erase: 'Click a vehicle or a forward position'
+}
 
 const HELP = `
 	<h2>How to play</h2>
@@ -52,7 +58,7 @@ const HELP = `
 		<li>Select a <b>forward position</b>, choose a building and send supply trucks. Each carries ${VEHICLES.truck.cargo} materials.</li>
 		<li>Every finished forward position earns <b>+${RULES.positionIncome}/s</b> per 100 materials its building costs, without power. The one in the centre of the map earns <b>+${RULES.centreBonus}/s</b> more. Each further extractor costs ${MACHINES.extractor.costStep} more than the last.</li>
 		<li>With a <b>rally point</b>, finished vehicles drive there on their own, fight what they meet and hold the place. <b>Repeat</b> keeps a factory making what is in its queue.</li>
-		<li>Up to ${RULES.unitCap} vehicles can be on the battlefield. A <b>motor pool</b> adds ${MACHINES.pool.army}. Of each kind a few more can wait to be deployed: factories skip a kind that is fully stocked. <b>Self-destruct</b> vehicles to make room for better ones.</li>
+		<li>Up to ${SETTINGS.army.start} vehicles can be on the battlefield. A <b>motor pool</b> adds ${MACHINES.pool.army}. Of each kind a few more can wait to be deployed: factories skip a kind that is fully stocked. <b>Self-destruct</b> vehicles to make room for better ones.</li>
 		<li><b>Forests</b> hide vehicles until an enemy almost touches them. Firing gives them away, so use silent mode for ambushes. Your vehicles look <b>darker</b> while no enemy you know of can see them there.</li>
 		<li><b>Artillery</b> outranges everything and flattens forests, but is nearly blind and slow.</li>
 		<li><b>Bombers</b> punish tanks that stand close together. <b>Recon planes</b> see even into forests. <b>Turrets</b> and the <b>HQ</b> shoot down every plane that comes within their range.</li>
@@ -107,6 +113,7 @@ export function createUI(root, game, {leave, endGame}) {
 			<div class="wi-exit"><button class="on wi-results" data-act='{"ui":"results"}' hidden>Results</button><label class="wi-volume" title="Sound volume">🔊<input type="range" min="0" max="1" step="0.05" aria-label="Sound volume"></label><button data-act='{"ui":"help"}'>Help</button>${endGame ? `<button data-act='{"ui":"end"}'>Back to lobby</button>` : ''}<button data-act='{"ui":"leave"}'>Leave</button></div></div>
 		<div class="wi-side"></div>
 		<div class="wi-left"></div>
+		<div class="wi-test" hidden></div>
 		<div class="wi-map"><canvas></canvas><div>${button(spectator ? 'HQs (H)' : 'HQ (H)', {ui: 'home'})}${button(spectator ? 'Factories (F)' : 'Factory (F)', {ui: 'factory'})}${button('Free camera (C)', {ui: 'fly'})}</div></div>
 		<div class="wi-panel"></div>
 		<div class="wi-hint"></div>
@@ -119,6 +126,8 @@ export function createUI(root, game, {leave, endGame}) {
 	let help = false
 	// Whether the results are put aside to look at the battlefield
 	let aside = false
+	// The testing menu: for whom things are placed, and whether it's folded up
+	const test = {side: Math.max(0, game.view.side), folded: false}
 	let sound = null
 
 	// Only touch the page when something changed
@@ -184,6 +193,15 @@ export function createUI(root, game, {leave, endGame}) {
 			game.command(action.name, later)
 		} else if (action.ui === 'tool') {
 			game.setTool(action.tool)
+		} else if (action.ui === 'setting') {
+			saveSetting(action.name, action.value)
+			update()
+		} else if (action.ui === 'testSide') {
+			test.side = action.side
+			game.setTool(game.tool?.player === undefined ? game.tool : {...game.tool, player: action.side})
+		} else if (action.ui === 'foldTest') {
+			test.folded = !test.folded
+			update()
 		} else if (action.ui === 'point') {
 			game.setPoint(action.id)
 		} else if (action.ui === 'select') {
@@ -210,15 +228,16 @@ export function createUI(root, game, {leave, endGame}) {
 	page.addEventListener('pointerdown', onPress)
 	page.addEventListener('click', onPress)
 
+	const limit = most => most === UNLIMITED ? '∞' : most
 	const count = list => list.reduce((all, {type}) => ({...all, [type]: (all[type] ?? 0) + 1}), {})
 
 	function stats({me}) {
-		const short = me.usage > me.supply
+		const short = me.usage > me.supply && !me.mods.power
 		const income = me.materials >= me.capacity ? 'full' : `+${me.income}/s`
-		const store = me.noCost ? '<span title="Nothing costs materials in this match">Materials <b>∞</b></span>' : `<span title="Materials in storage, and what extractors and forward positions earn">Materials <b>${me.materials}</b>/${me.capacity} <small>${income}</small></span>`
+		const store = me.mods.materials ? '<span title="Nothing costs materials right now">Materials <b>∞</b></span>' : `<span title="Materials in storage, and what extractors and forward positions earn">Materials <b>${me.materials}</b>/${me.capacity} <small>${income}</small></span>`
 		return `${store}
-			<span title="Power used and generated" class="${short ? 'bad' : ''}">Power <b>${me.usage}</b>/${me.supply}</span>
-			<span title="Vehicles on the battlefield">Army <b>${me.army}</b>/${me.armyLimit}</span>`
+			<span title="Power used and generated" class="${short ? 'bad' : ''}">Power <b>${me.usage}</b>/${me.mods.power ? '∞' : me.supply}</span>
+			<span title="Vehicles on the battlefield">Army <b>${me.army}</b>/${limit(me.armyLimit)}</span>`
 	}
 
 	// One player's whole economy, for those who may see both
@@ -274,7 +293,7 @@ export function createUI(root, game, {leave, endGame}) {
 			const [state, text] = factoryStatus(me, m)
 			const tiles = def.makes.map(type => {
 				const v = VEHICLES[type]
-				return tile(type, v.name, `${cost(vehiclePrice(me, type), me.materials < vehiclePrice(me, type))} · ${v.time} s`, {type: 'queue', id: m.id, vehicle: type}, {off: m.queue.length >= FACTORY.queueLimit, title: `${VEHICLE_TIPS[type]}. Up to ${stockLimit(me, type)} can wait to be deployed`})
+				return tile(type, v.name, `${cost(vehiclePrice(me, type), me.materials < vehiclePrice(me, type))} · ${v.time} s`, {type: 'queue', id: m.id, vehicle: type}, {off: m.queue.length >= FACTORY.queueLimit, title: `${VEHICLE_TIPS[type]}. Up to ${limit(stockLimit(me, type))} can wait to be deployed`})
 			})
 			return `<section><div class="wi-title" ${attribute({ui: 'select', id: m.id})}>${icon(m.type)}<b>${def.name}<small><i class="wi-lamp ${state}"></i>${text}</small></b></div>
 				${watching ? '' : `<div class="wi-tiles">${tiles.join('')}</div>${automation(m)}`}
@@ -291,13 +310,13 @@ export function createUI(root, game, {leave, endGame}) {
 		// Light, heavy, planes. Each keeps its place even with none left, or the buttons would jump around while deploying
 		const items = Object.keys(VEHICLES).map(type => {
 			const {name, flight, cargo} = VEHICLES[type]
-			const badge = `${amounts[type] ?? 0}/${stockLimit(me, type)}`
+			const badge = `${amounts[type] ?? 0}/${limit(stockLimit(me, type))}`
 			if (!amounts[type]) {
 				return tile(type, name, 'None', {}, {badge, off: true, title: VEHICLE_TIPS[type]})
 			}
 			const {id} = me.ready.find(r => r.type === type)
 			if (flight) {
-				return tile(type, name, 'Pick a target', {ui: 'tool', tool: {type: 'flight', vehicle: type}}, {badge, on: game.tool?.vehicle === type, title: VEHICLE_TIPS[type]})
+				return tile(type, name, 'Pick a target', {ui: 'tool', tool: {type: 'flight', vehicle: type}}, {badge, on: game.tool?.type === 'flight' && game.tool.vehicle === type, title: VEHICLE_TIPS[type]})
 			}
 			if (cargo) {
 				const load = loadPrice(me, type)
@@ -460,7 +479,7 @@ export function createUI(root, game, {leave, endGame}) {
 			return `Press Self-destruct again to blow up ${n === 1 ? 'this vehicle' : `these ${n} vehicles`}`
 		}
 		if (game.view.choosing) {
-			return spectator ? `${safe(game.names[0])} is choosing an opponent` : ''
+			return game.view.chooser === game.view.side ? '' : `${safe(game.names[game.view.chooser])} is setting up the match`
 		}
 		if (game.world?.flying) {
 			return 'WASD to fly, drag to look around, E and Q for up and down, Shift for speed · C to leave'
@@ -473,19 +492,28 @@ export function createUI(root, game, {leave, endGame}) {
 			const free = game.view.me?.free.length
 			return free ? `Place your ${free} free machine${free > 1 ? 's' : ''} in the factory (F) to get started` : ''
 		}
+		if (TEST_HINTS[tool.type]) {
+			return `${TEST_HINTS[tool.type]} · Esc or right click to stop`
+		}
 		const text = tool.type === 'rally' ? 'Click where finished vehicles should gather, Shift+click to set it for every factory' : tool.type === 'place' ? 'Click to build, R to turn, Shift to build several' : tool.type === 'flight' ? (tool.vehicle === 'recon' ? 'Click the area to reveal' : 'Click the area to bomb. Aim ahead of moving targets') : `${TOOL_HINTS[tool.order]}. Shift+click to do it after their other orders`
 		return `${text} · Esc to cancel`
 	}
 
+	const start = level => ({type: 'start', level, settings: matchSettings()})
 	const choice = () => `
-		<h2>Choose your opponent</h2>
+		${game.view.ids[1] ? '<h2>Set up the match</h2>' : `<h2>Choose your opponent</h2>
 		<p>The computer plays by the same rules as you: no extra materials, and the same fog of war.</p>
-		<div class="wi-opponents">${Object.entries(AI).map(([level, {name, about}]) => button(`${name}<small>${about}</small>`, {type: 'opponent', level, noCost: settings.noCost})).join('')}
-			${button('Practice<small>An empty enemy base, nobody attacks you</small>', {type: 'opponent', level: null, noCost: settings.noCost})}</div>
-		${option('noCost', 'Everything is free', 'Machines, vehicles and supplies cost you no materials. The computer still pays')}`
+		<div class="wi-opponents">${Object.entries(AI).map(([level, {name, about}]) => button(`${name}<small>${about}</small>`, start(level))).join('')}
+			${button('Practice<small>An empty enemy base, nobody attacks you</small>', start(null))}</div>
+		<h3 class="wi-setup">Match settings</h3>`}
+		<p>These count for both sides.</p>
+		<div class="wi-settings">${Object.entries(SETTINGS).map(([name, {name: title, about, options, unit}]) => `<span>${title}<small>${about}</small></span>
+			<div class="wi-chips">${options.map(value => button(`${unit}${value}`, {ui: 'setting', name, value}, {on: settings[name] === value})).join('')}</div>`).join('')}</div>
+		${option('testing', 'Testing mode', 'Both players get a menu to change the match while it runs: place vehicles, no fog, free materials and more')}
+		${game.view.ids[1] ? `<div class="wi-row">${button('Start match', start(null), {on: true})}</div>` : ''}`
 
 	function modal(view) {
-		if (view.choosing && !spectator && !help) {
+		if (view.choosing && view.chooser === view.side && !help) {
 			return choice()
 		}
 		if (view.winner === null || help) {
@@ -529,6 +557,12 @@ export function createUI(root, game, {leave, endGame}) {
 		} else {
 			put('stats', stats(view))
 			put('side', deployment(view) + production(view))
+		}
+		const testing = !!view.testing && !watching
+		page.classList.toggle('testing', testing)
+		$('test').hidden = !testing
+		if (testing) {
+			put('test', testMenu(game, {button, icon, safe}, test))
 		}
 		const info = panel(view)
 		put('panel', info)

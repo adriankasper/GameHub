@@ -2,6 +2,7 @@
 import {HQ, RULES, STRUCTURES, UNFINISHED, VEHICLES} from '../data.js'
 import {engage, pickTarget, reach} from './combat.js'
 import {tell} from './events.js'
+import {progress} from './factory.js'
 import {shootPlanes} from './flights.js'
 
 export function createSite(spot, index) {
@@ -73,7 +74,7 @@ export function stepBuildings(state, dt) {
 	for (const site of state.sites) {
 		const def = STRUCTURES[site.kind]
 		if (site.status === 'building') {
-			site.progress += dt / def.time
+			site.progress += progress(state.players[site.owner], dt, def.time)
 			if (site.progress >= 1) {
 				site.status = 'active'
 				state.players[site.owner].stats.positions++

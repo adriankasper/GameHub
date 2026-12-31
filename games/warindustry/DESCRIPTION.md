@@ -360,7 +360,7 @@ Each player has an HQ located in their base area.
 - Unexplored land lies under thick clouds that hide everything. Explored land out of sight is grey under a thin haze: the terrain shows, but nothing about what is there now.
 - Seen from above, clouds never cover land that is in sight.
 - Help has a simple fog setting for slower computers: the same rules, drawn flat.
-- The browser remembers the settings: sound volume and levels, simple fog, and the "everything is free" option.
+- The browser remembers the settings: sound volume and levels, simple fog, and the settings last used to set up a match.
 - Combat must be synchronized between players.
 - Vehicle movement must be synchronized.
 - Factory production must be synchronized.
@@ -370,12 +370,22 @@ Each player has an HQ located in their base area.
 
 The game should maintain consistent gameplay and combat outcomes for both players.
 
+### Setting up a match
+- Before a match the host chooses its settings, alone together with the opponent: materials income, production speed, starting materials and army size. They count for both sides. The other player waits, and is told about everything that isn't normal once the match starts. A rematch asks again.
+- If the host only watches, the first player chooses.
+
+### Testing mode
+- Chosen in the match settings, to try out mechanics and balance. Both players get a menu on the left and may change both sides while the match runs.
+- For each player: free materials, free power, no fog of war, instant building, no limits, invincible, materials income, production speed, 1000 materials, and repairing everything.
+- Vehicles and planes of either side can be placed on the map, buildings on forward positions, and both can be removed.
+- Time can be paused, slowed down and sped up.
+
 ### Playing alone
 - A lone player chooses an opponent before the match starts: an easy, medium or hard computer, or practice against an empty base.
 - The match waits until the choice is made. A rematch asks again.
 - The computer follows the same rules as a player: no extra materials, and only what its own side can see.
-- The player may choose that nothing costs them materials, just for fun. Power, building times and the computer's own costs stay as they are.
 - The computer uses everything a player can: all vehicles and structures, rally points, repairs, silent scouts, bombarding from afar, recon planes and bombers. It keeps its planes away from turrets it has seen. The two stronger ones also blow up jeeps to make room for tanks.
+- In testing mode the computer can be switched off and on, and everything below works against it as well.
 - Difficulties differ in how fast the computer decides, how it grows its economy, and when and how strongly it attacks.
 
 ---

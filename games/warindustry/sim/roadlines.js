@@ -14,6 +14,8 @@ const STUB = 3
 const STRAIGHT = 0.5
 // Metres between the points that are sent to the players
 const APART = 6
+// How far the tyre tracks of a crossing reach into its roads
+const ARM = 9
 
 // Roads are two cells wide, so their middle is wherever four road cells meet
 function findMiddles(terrain) {
@@ -166,8 +168,32 @@ export function roadLines(terrain) {
 // Adding 0 turns -0 into 0, which JSON can't tell apart
 const short = n => Math.round(n * 100) / 100 + 0
 
+// Where the roads of a crossing are a few metres away from it, and in which direction they leave
+function findArms(lines, [x, z]) {
+	const arms = []
+	for (const line of lines) {
+		// Another crossing nearby may have moved the end of a road a little
+		const far = line.map(p => Math.hypot(p[0] - x, p[1] - z))
+		const at = far.indexOf(Math.min(...far))
+		for (const way of far[at] < 2.5 ? [-1, 1] : []) {
+			let length = 0
+			let i = at
+			while (line[i + way] && length < ARM) {
+				length += Math.hypot(line[i + way][0] - line[i][0], line[i + way][1] - line[i][1])
+				i += way
+			}
+			if (length > ARM / 2) {
+				const before = line[i - way]
+				arms.push([Math.atan2(line[i][1] - before[1], line[i][0] - before[0]), ...line[i]])
+			}
+		}
+	}
+	return arms.slice(0, 5)
+}
+
 // Everything needed to draw the roads, in pieces that make sense on their own:
-// [line, number, angle, metres from its start, metres to its end, x, z] for points along a road and [x, z] for crossings
+// [line, number, angle, metres from its start, metres to its end, x, z] for points along a road,
+// and [angle, x, z of each road that leaves, x, z] for crossings
 export function roadPoints(terrain) {
 	const {lines, crossings} = roadLines(terrain)
 	const points = lines.flatMap((line, n) => {
@@ -189,6 +215,6 @@ export function roadPoints(terrain) {
 		})
 	})
 	// Several roads can meet at the same spot
-	const spots = new Map(crossings.map(spot => spot.map(short)).map(spot => [spot.join(), spot]))
+	const spots = new Map(crossings.map(spot => [spot.map(short).join(), [...findArms(lines, spot).flat(), ...spot].map(short)]))
 	return [...points, ...spots.values()]
 }

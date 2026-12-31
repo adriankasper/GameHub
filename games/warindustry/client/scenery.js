@@ -1,6 +1,7 @@
 // Everything outside the battlefield. Only for looks, no unit ever gets here
 import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js'
 import {DEPTH, WIDTH, clamp} from '../sim/grid.js'
+import {treeMesh} from './trees.js'
 
 const SIZE = {x: 2000, z: 1800}
 // Level ground around the map and the bases next to it
@@ -50,23 +51,31 @@ export function buildScenery(scene) {
 	scene.add(ground)
 
 	const place = new THREE.Object3D()
-	const trees = new THREE.InstancedMesh(new THREE.ConeGeometry(2.2, 7, 6), new THREE.MeshLambertMaterial({color: 0x34482c}), 1800)
+	const most = 1800
+	const trees = ['conifer', 'leafy'].map(kind => treeMesh(kind, most))
+	// Too far away for shadows
+	trees.forEach(mesh => mesh.castShadow = false)
+	const shade = new THREE.Color(0xc4c8b8)
 	let n = 0
-	for (let i = 0; n < trees.count && i < 9000; i++) {
+	for (let i = 0; n < most && i < 9000; i++) {
 		const x = (hash(i, 1) - 0.5) * SIZE.x * 0.75
 		const z = (hash(i, 2) - 0.5) * SIZE.z * 0.75
 		const y = heightAt(x, z)
 		// Groves on the lower slopes
 		if (y > 1.5 && y < 42 && noise(x / 45, z / 45) > 0.5) {
-			place.position.set(x, y + 2.6, z)
-			place.scale.setScalar(0.7 + hash(i, 3) * 0.7)
+			// Leaves grow lower down
+			const mesh = trees[y < 16 && hash(i, 4) < 0.45 ? 1 : 0]
+			place.position.set(x, y - 0.6, z)
+			place.rotation.y = hash(i, 5) * 6
+			place.scale.setScalar(1.5 + hash(i, 3) * 1.5)
 			place.updateMatrix()
-			trees.setMatrixAt(n++, place.matrix)
+			mesh.setMatrixAt(mesh.count, place.matrix)
+			mesh.setColorAt(mesh.count++, shade)
+			n++
 		}
 	}
-	trees.count = n
-	trees.frustumCulled = false
-	scene.add(trees)
+	scene.add(...trees)
+	place.rotation.y = 0
 
 	// A bright line and posts show where the battlefield ends
 	const line = new THREE.MeshBasicMaterial({color: 0xf0e2a4})

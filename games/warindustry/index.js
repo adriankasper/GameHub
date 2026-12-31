@@ -6,7 +6,7 @@ export default {
 	name: 'War Industry',
 	cover: new URL('../covers/warindustry.svg', import.meta.url).href,
 	maxPlayers: 2,
-	createState,
+	createState: (seats, host) => createState(seats, undefined, host),
 	tick,
 	onAction,
 	view,

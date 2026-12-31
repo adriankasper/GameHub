@@ -3,6 +3,7 @@
 import {RULES} from '../data.js'
 import {armyLimit, capacity, income} from './factory.js'
 import {height} from './flights.js'
+import {chooser} from './index.js'
 import {cellAt} from './grid.js'
 import {countRows, packRows, pickRoads, pickRows} from './land.js'
 import {planeSight, seemsHidden, seesGround, viewers} from './vision.js'
@@ -68,9 +69,9 @@ function factoryView(state, player) {
 	const me = state.players[player]
 	return {
 		materials: Math.floor(me.materials),
-		noCost: me.noCost,
-		capacity: capacity(me),
 		income: income(state, player),
+		mods: me.mods,
+		capacity: capacity(me),
 		supply: me.supply,
 		usage: me.usage,
 		free: me.free,
@@ -115,7 +116,10 @@ export function view(state, playerId) {
 	const over = state.winner !== null
 	const shared = {
 		side: player, ids: state.ids, round: state.round, time: short(state.time), winner: state.winner, reason: state.reason, votes: state.votes,
-		choosing: state.choosing, ai: state.ai?.level ?? null,
+		// Who sets up the match, as long as it waits for that
+		choosing: state.choosing, chooser: chooser(state), settings: state.settings, ai: state.ai?.level ?? null,
+		// The menu of the testing mode shows and changes both sides
+		testing: state.settings?.testing ? {pace: state.pace, computer: !!state.ai && !state.ai.off, players: state.players.map(({mods, income, speed}) => ({mods, income, speed}))} : null,
 		// Once it's over there is nothing left to hide
 		stats: over ? state.players.map(p => p.stats) : null
 	}
