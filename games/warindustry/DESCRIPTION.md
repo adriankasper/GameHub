@@ -333,6 +333,7 @@ Each player has an HQ located in their base area.
 - The factory is protected and cannot be destroyed.
 - Players must defend their HQ while trying to destroy the opponent's HQ.
 - After the match a summary compares both sides' statistics. It can be put aside to look around the battlefield with a free camera.
+- Graphs show how the match went for both sides: income, materials in storage, production, army, forward positions and HQ health. Pointing at one shows the same moment in all of them.
 
 ---
 
@@ -376,9 +377,9 @@ The game should maintain consistent gameplay and combat outcomes for both player
 - If the host only watches, the first player chooses.
 
 ### Testing mode
-- Chosen in the match settings, to try out mechanics and balance. Both players get a menu on the left and may change both sides while the match runs.
-- For each player: free materials, free power, no fog of war, instant building, no limits, invincible, materials income, production speed, 1000 materials, and repairing everything.
-- Vehicles and planes of either side can be placed on the map, buildings on forward positions, and both can be removed.
+- Chosen in the match settings, to try out mechanics and balance. Both players get a menu on the left. Each may only change their own rules while the match runs, and those of a computer opponent, but sees the other player's.
+- For each player: infinite materials, fog of war, instant building, army limit, invincible, materials income, production speed, giving or taking any amount of materials, and repairing everything.
+- Vehicles and planes of either side can be placed on the map by both players, buildings on forward positions too, and all of it can be removed.
 - Time can be paused, slowed down and sped up.
 
 ### Playing alone

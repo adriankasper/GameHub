@@ -747,3 +747,137 @@
 .testing .wi-toasts {
 	left: 298px;
 }
+
+.wi-mods > small {
+	text-align: center;
+}
+
+.wi-mods > div {
+	display: grid;
+	grid-template-columns: 1fr 1fr;
+	gap: 2px;
+}
+
+.wi-amount {
+	width: 50px;
+	padding: 0 4px;
+	border: 1px solid #4d5849;
+	border-radius: 4px;
+	background: #0f130e;
+	color: inherit;
+	font: inherit;
+	font-size: 12px;
+}
+
+/* Graphs after the match. Blue and red a little deeper than elsewhere, to tell the thin lines apart */
+.wi-modal.wide {
+	width: min(800px, calc(100% - 40px));
+}
+
+.wi-graphs {
+	--own: #4d8fe8;
+	--foe: #e8604f;
+	margin: 12px 0;
+	font-variant-numeric: tabular-nums;
+}
+
+.wi-graphs p {
+	display: flex;
+	gap: 18px;
+	margin: 0 0 10px;
+}
+
+.wi-graphs time {
+	margin-left: auto;
+	color: #b9c2b1;
+}
+
+.wi-graphs > div {
+	display: grid;
+	grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+	gap: 12px 20px;
+}
+
+.wi-graphs figure {
+	margin: 0;
+}
+
+.wi-graphs figcaption {
+	display: flex;
+	justify-content: space-between;
+	font-size: 13px;
+}
+
+.wi-graphs i {
+	display: inline-block;
+	width: 12px;
+	height: 3px;
+	margin: 0 5px 0 10px;
+	border-radius: 2px;
+	vertical-align: middle;
+}
+
+.wi-graphs p i {
+	margin-left: 0;
+}
+
+.wi-graphs i.own {
+	background: var(--own);
+}
+
+.wi-graphs i.foe {
+	background: var(--foe);
+}
+
+.wi-graphs svg {
+	display: block;
+	width: 100%;
+	/* The last time sticks out a little */
+	overflow: visible;
+}
+
+.wi-graphs path {
+	fill: none;
+	stroke-width: 2;
+	stroke-linejoin: round;
+}
+
+.wi-graphs path.own {
+	stroke: var(--own);
+}
+
+.wi-graphs path.foe {
+	stroke: var(--foe);
+}
+
+.wi-graphs .grid {
+	stroke: #2f382c;
+	stroke-width: 1;
+}
+
+.wi-graphs .moment {
+	stroke: #7d8876;
+	stroke-width: 1;
+}
+
+.wi-graphs circle {
+	stroke: #161b15;
+	stroke-width: 2;
+}
+
+.wi-graphs circle.own {
+	fill: var(--own);
+}
+
+.wi-graphs circle.foe {
+	fill: var(--foe);
+}
+
+.wi-graphs svg:not(.pointed) .moment, .wi-graphs svg:not(.pointed) circle {
+	visibility: hidden;
+}
+
+.wi-graphs text {
+	fill: #9aa392;
+	font-size: 10px;
+}

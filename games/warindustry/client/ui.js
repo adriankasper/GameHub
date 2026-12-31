@@ -5,6 +5,7 @@ import {fullHealth} from '../sim/sites.js'
 import {summary} from './summary.js'
 import {matchSettings, saveSetting, settings} from './settings.js'
 import {testMenu} from './testing.js'
+import {graphs, showMoment} from './graphs.js'
 import {GROUPS, LOUDEST} from './sound.js'
 
 const BUILD_GROUPS = [['Economy and army', ['extractor', 'generator', 'storage', 'pool']], ['Vehicle factories', ['light', 'heavy', 'aircraft']]]
@@ -127,7 +128,9 @@ export function createUI(root, game, {leave, endGame}) {
 	// Whether the results are put aside to look at the battlefield
 	let aside = false
 	// The testing menu: for whom things are placed, and whether it's folded up
-	const test = {side: Math.max(0, game.view.side), folded: false}
+	const test = {side: Math.max(0, game.view.side), folded: false, amount: 1000}
+	// Which half of the results is shown
+	let showGraphs = false
 	let sound = null
 
 	// Only touch the page when something changed
@@ -149,7 +152,10 @@ export function createUI(root, game, {leave, endGame}) {
 	}
 
 	page.addEventListener('input', ({target}) => {
-		if (target.dataset.sound) {
+		if (target.matches('.wi-amount')) {
+			target.value = target.value.replace(/\D/g, '').slice(0, 6)
+			test.amount = +target.value
+		} else if (target.dataset.sound) {
 			sound.setLevel(target.dataset.sound, +target.value)
 			showLevels()
 		} else if (target.closest('.wi-volume')) {
@@ -167,6 +173,27 @@ export function createUI(root, game, {leave, endGame}) {
 		// Otherwise the arrow keys would move the slider along with the camera
 		target.blur()
 	})
+
+	page.addEventListener('pointermove', ({target, clientX}) => {
+		const box = page.querySelector('.wi-graphs')
+		if (box) {
+			showMoment(box, game.history, Math.max(0, game.view.side), target, clientX)
+		}
+	})
+
+	// Drawing the menu again must not interrupt typing
+	function putTest(html) {
+		const typing = !!document.activeElement?.matches('.wi-amount')
+		if (put('test', html)) {
+			const amount = page.querySelector('.wi-amount')
+			if (amount) {
+				amount.value = test.amount || ''
+				if (typing) {
+					amount.focus()
+				}
+			}
+		}
+	}
 
 	// later: Shift was held
 	function run(action, later) {
@@ -199,6 +226,11 @@ export function createUI(root, game, {leave, endGame}) {
 		} else if (action.ui === 'testSide') {
 			test.side = action.side
 			game.setTool(game.tool?.player === undefined ? game.tool : {...game.tool, player: action.side})
+		} else if (action.ui === 'give') {
+			game.act({type: 'test', do: 'give', player: action.player, amount: action.sign * test.amount})
+		} else if (action.ui === 'graphs') {
+			showGraphs = action.on
+			update()
 		} else if (action.ui === 'foldTest') {
 			test.folded = !test.folded
 			update()
@@ -222,6 +254,8 @@ export function createUI(root, game, {leave, endGame}) {
 		// Keyboard clicks have no detail
 		if (target && !target.disabled && (e.type === 'pointerdown' ? e.button === 0 : e.detail === 0)) {
 			e.preventDefault()
+			// That also keeps the amount selected for typing, which would swallow the next keys
+			document.activeElement?.blur()
 			run(JSON.parse(target.dataset.act), e.shiftKey)
 		}
 	}
@@ -232,11 +266,11 @@ export function createUI(root, game, {leave, endGame}) {
 	const count = list => list.reduce((all, {type}) => ({...all, [type]: (all[type] ?? 0) + 1}), {})
 
 	function stats({me}) {
-		const short = me.usage > me.supply && !me.mods.power
+		const short = me.usage > me.supply
 		const income = me.materials >= me.capacity ? 'full' : `+${me.income}/s`
 		const store = me.mods.materials ? '<span title="Nothing costs materials right now">Materials <b>∞</b></span>' : `<span title="Materials in storage, and what extractors and forward positions earn">Materials <b>${me.materials}</b>/${me.capacity} <small>${income}</small></span>`
 		return `${store}
-			<span title="Power used and generated" class="${short ? 'bad' : ''}">Power <b>${me.usage}</b>/${me.mods.power ? '∞' : me.supply}</span>
+			<span title="Power used and generated" class="${short ? 'bad' : ''}">Power <b>${me.usage}</b>/${me.supply}</span>
 			<span title="Vehicles on the battlefield">Army <b>${me.army}</b>/${limit(me.armyLimit)}</span>`
 	}
 
@@ -509,7 +543,7 @@ export function createUI(root, game, {leave, endGame}) {
 		<p>These count for both sides.</p>
 		<div class="wi-settings">${Object.entries(SETTINGS).map(([name, {name: title, about, options, unit}]) => `<span>${title}<small>${about}</small></span>
 			<div class="wi-chips">${options.map(value => button(`${unit}${value}`, {ui: 'setting', name, value}, {on: settings[name] === value})).join('')}</div>`).join('')}</div>
-		${option('testing', 'Testing mode', 'Both players get a menu to change the match while it runs: place vehicles, no fog, free materials and more')}
+		${option('testing', 'Testing mode', 'Both players get a menu to change the match while it runs: place vehicles, no fog, infinite materials and more')}
 		${game.view.ids[1] ? `<div class="wi-row">${button('Start match', start(null), {on: true})}</div>` : ''}`
 
 	function modal(view) {
@@ -529,9 +563,11 @@ export function createUI(root, game, {leave, endGame}) {
 		const again = view.reason === 'left' || view.side < 0 ? '' : button(voted ? 'Waiting for the other player' : 'Rematch', {type: 'rematch'}, {off: voted})
 		const title = view.side < 0 ? 'Match over' : won ? 'Victory' : 'Defeat'
 		const mine = Math.max(0, view.side)
+		const names = [mine, 1 - mine].map(i => safe(game.names[i]))
 		const asked = !spectator && !voted && view.votes.length ? '<p>The other player wants a rematch</p>' : ''
 		return `<h2>${title}</h2><p>${why} · Match time ${clock(view.time)}</p>
-			${summary([view.stats[mine], view.stats[1 - mine]], [safe(game.names[mine]), safe(game.names[1 - mine])])}${asked}
+			${game.history ? `<div class="wi-chips">${button('Summary', {ui: 'graphs', on: false}, {on: !showGraphs})}${button('Graphs', {ui: 'graphs', on: true}, {on: showGraphs})}</div>` : ''}
+			${showGraphs && game.history ? graphs(game.history, names, mine) : summary([view.stats[mine], view.stats[1 - mine]], names)}${asked}
 			<div class="wi-row">${button('View battlefield', {ui: 'results'}, {on: true})}${again}${endGame ? button('Back to lobby', {ui: 'end'}) : ''}${button('Leave', {ui: 'leave'})}</div>`
 	}
 
@@ -549,6 +585,11 @@ export function createUI(root, game, {leave, endGame}) {
 		const box = modal(view)
 		if (put('modal', box)) {
 			showLevels()
+			const plots = page.querySelector('.wi-graphs')
+			$('modal').classList.toggle('wide', !!plots)
+			if (plots) {
+				showMoment(plots, game.history, mine)
+			}
 		}
 		$('modal').hidden = !box
 		if (watching) {
@@ -562,7 +603,7 @@ export function createUI(root, game, {leave, endGame}) {
 		page.classList.toggle('testing', testing)
 		$('test').hidden = !testing
 		if (testing) {
-			put('test', testMenu(game, {button, icon, safe}, test))
+			putTest(testMenu(game, {button, icon, safe}, test))
 		}
 		const info = panel(view)
 		put('panel', info)

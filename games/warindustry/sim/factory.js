@@ -205,7 +205,7 @@ export function stepFactory(state, player, dt) {
 	me.supply = me.machines.reduce((sum, m) => sum + (m.built >= 1 ? MACHINES[m.type].supply ?? 0 : 0), 0)
 	me.usage = 0
 	earn(me, positionIncome(state, player) * me.income * dt)
-	let left = me.mods.power ? Infinity : me.supply
+	let left = me.supply
 	// Oldest first, so when power runs out it's the newest machines that stop
 	for (const m of me.machines) {
 		const def = MACHINES[m.type]

@@ -16,11 +16,14 @@ function draw() {
 	sun.position.set(3, 6, 5)
 	scene.add(sun)
 	const camera = new THREE.PerspectiveCamera(26, WIDTH / HEIGHT, 0.1, 200)
+	const placed = [...Object.keys(VEHICLES), ...Object.keys(STRUCTURES)]
 	const things = [
-		...[...Object.keys(VEHICLES), ...Object.keys(STRUCTURES)].map(type => [type, model(type, true).group]),
-		...Object.entries(MACHINES).map(([type, {w, h}]) => [type, machineModel(type, w * FACTORY.cell, h * FACTORY.cell)])
+		...placed.map(type => [`i-${type}`, model(type, true).group]),
+		// The enemy's, for the testing menu
+		...placed.map(type => [`foe.i-${type}`, model(type, false).group]),
+		...Object.entries(MACHINES).map(([type, {w, h}]) => [`i-${type}`, machineModel(type, w * FACTORY.cell, h * FACTORY.cell)])
 	]
-	const rules = things.map(([type, group]) => {
+	const rules = things.map(([name, group]) => {
 		scene.add(group)
 		const {center, radius} = new THREE.Box3().setFromObject(group).getBoundingSphere(new THREE.Sphere())
 		camera.position.set(0.75, 0.75, 1).normalize().multiplyScalar(radius * 5).add(center)
@@ -41,7 +44,7 @@ function draw() {
 		camera.updateProjectionMatrix()
 		renderer.render(scene, camera)
 		scene.remove(group)
-		return `.wi-icon.i-${type} { background-image: url(${renderer.domElement.toDataURL()}) }`
+		return `.wi-icon.${name} { background-image: url(${renderer.domElement.toDataURL()}) }`
 	})
 	renderer.dispose()
 	renderer.forceContextLoss()

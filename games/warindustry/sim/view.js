@@ -18,7 +18,7 @@ function viewerOf(state, playerId) {
 	}
 	const {views} = sent.get(state)
 	if (!views.has(playerId)) {
-		views.set(playerId, {n: 0, counts: null})
+		views.set(playerId, {n: 0, counts: null, graphs: false})
 	}
 	return views.get(playerId)
 }
@@ -121,8 +121,11 @@ export function view(state, playerId) {
 		// The menu of the testing mode shows and changes both sides
 		testing: state.settings?.testing ? {pace: state.pace, computer: !!state.ai && !state.ai.off, players: state.players.map(({mods, income, speed}) => ({mods, income, speed}))} : null,
 		// Once it's over there is nothing left to hide
-		stats: over ? state.players.map(p => p.stats) : null
+		stats: over ? state.players.map(p => p.stats) : null,
+		// It no longer changes and is big, so not in every view
+		history: over && (!person.graphs || person.n % 20 === 0) ? state.history.rows : null
 	}
+	person.graphs = over
 	if (player < 0) {
 		return spectatorView(state, shared, person)
 	}

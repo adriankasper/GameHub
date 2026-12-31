@@ -1,4 +1,5 @@
 // The testing mode: both players may change the match while it runs, to try out mechanics and balance.
+// The rules of each player are their own business, the battlefield belongs to both.
 // Only reached when the match was started with it, see onAction
 import {HQ, MODS, PACES, SETTINGS, STRUCTURES, UNFINISHED, VEHICLES} from '../data.js'
 import {cellAt, cellX, cellZ, inside} from './grid.js'
@@ -10,7 +11,9 @@ import {explore, updateVision, viewers} from './vision.js'
 
 // More would only make the match stutter
 const MOST_UNITS = 300
-const GIFT = 1000
+const MOST_GIFT = 1e6
+// Only for the own side, or for a computer opponent as well
+const PERSONAL = ['mod', 'rate', 'give', 'heal']
 
 const isPlayer = player => player === 0 || player === 1
 const isPoint = (x, z) => Number.isFinite(x) && Number.isFinite(z)
@@ -27,9 +30,11 @@ const DO = {
 			state.players[player][rate] = value
 		}
 	},
-	give(state, {player}) {
-		if (isPlayer(player)) {
-			state.players[player].materials += GIFT
+	// A negative amount takes them away
+	give(state, {player, amount}) {
+		if (isPlayer(player) && Number.isInteger(amount) && Math.abs(amount) <= MOST_GIFT) {
+			const me = state.players[player]
+			me.materials = Math.max(0, me.materials + amount)
 		}
 	},
 	heal(state, {player}) {
@@ -81,8 +86,9 @@ const DO = {
 	}
 }
 
-export function testAction(state, action) {
-	if (Object.hasOwn(DO, action.do)) {
+export function testAction(state, by, action) {
+	const foreign = PERSONAL.includes(action.do) && action.player !== by && state.ids[1 - by]
+	if (Object.hasOwn(DO, action.do) && !foreign) {
 		DO[action.do](state, action)
 		// Right away, because the match may be paused
 		updateVision(state)

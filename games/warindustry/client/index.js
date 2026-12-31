@@ -51,6 +51,8 @@ export function mount(el, {state, players, spectators, selfId, send, leave, endG
 		waiting: null,
 		// Whether self-destruct was pressed once and waits to be confirmed
 		arming: false,
+		// Both players' numbers over time, once the match is over
+		history: null,
 		// Where finished vehicles are deployed
 		point: 'base',
 		act: action => spectator || send({round: game.view.round, ...action}),
@@ -190,6 +192,11 @@ export function mount(el, {state, players, spectators, selfId, send, leave, endG
 			unusual(next.settings).forEach(text => ui.toast(text, 'good'))
 		}
 		game.view = next
+		if (next.winner === null) {
+			game.history = null
+		} else if (next.history) {
+			game.history = next.history
+		}
 		world.openCompounds(game.watching)
 		nameOpponent(next)
 		ui.names(names[home], names[1 - home])

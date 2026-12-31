@@ -1,6 +1,7 @@
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
 import {begin, createState, onAction, tick} from './sim/index.js'
+import {record} from './sim/history.js'
 import {view} from './sim/view.js'
 import {createUnit} from './sim/units.js'
 import {explode} from './sim/combat.js'
@@ -10,7 +11,7 @@ import {createAI, think} from './sim/ai.js'
 import {updateVision} from './sim/vision.js'
 import {CELLS, FIELD, FOREST, LAKE, angleTo, cellAt} from './sim/grid.js'
 import {MARGIN, readRow} from './sim/land.js'
-import {AI, HQ, MACHINES, RULES, SETTINGS, STRUCTURES, VEHICLES} from './data.js'
+import {AI, GRAPHS, HQ, MACHINES, RULES, SETTINGS, STRUCTURES, VEHICLES} from './data.js'
 
 const PLAYERS = [{id: 'a'}, {id: 'b'}]
 
@@ -641,7 +642,7 @@ test('the host sets up a match of two, with the same settings for both', () => {
 	assert.deepEqual([state.choosing, state.ai], [false, null], 'never a computer opponent')
 	assert.deepEqual(state.settings, {income: 2, speed: 3, materials: 1000, army: SETTINGS.army.start, testing: false})
 	assert.ok(state.players.every(me => me.materials === 1000 && me.income === 2))
-	act(state, 'a', {type: 'test', do: 'give', player: 0})
+	act(state, 'a', {type: 'test', do: 'give', player: 0, amount: 500})
 	assert.equal(state.players[0].materials, 1000, 'no testing without testing mode')
 	// A host who only watches leaves it to the first player
 	assert.equal(view(createState(['a', 'b'], 1, 'c'), 'c').chooser, 0)
@@ -668,13 +669,13 @@ test('income and speed settings', () => {
 	assert.ok(Math.abs(earned[3] - 3 * earned[1]) < 0.01)
 })
 
-// Anyone may change both sides
+// Everyone changes their own side
 function testMatch() {
 	const state = newMatch(1, {testing: true})
 	state.units = []
 	state.terrain.fill(FIELD)
 	state.blocked.fill(0)
-	const test = action => act(state, 'b', {type: 'test', ...action})
+	const test = action => act(state, action.player === 0 ? 'a' : 'b', {type: 'test', ...action})
 	return {state, test, mod: (player, mod, on = true) => test({do: 'mod', player, mod, on})}
 }
 
@@ -700,11 +701,13 @@ test('testing mode: vehicles, positions and gifts', () => {
 	test({do: 'remove', id: state.units[0].id})
 	assert.equal(state.units.length, 3)
 	const before = state.players[1].materials
-	test({do: 'give', player: 1})
-	assert.ok(state.players[1].materials > before)
+	test({do: 'give', player: 1, amount: 250})
+	assert.equal(state.players[1].materials, before + 250)
+	test({do: 'give', player: 1, amount: -99999})
+	assert.equal(state.players[1].materials, 0)
 	const copy = JSON.stringify(state)
 	for (const wrong of [{do: 'toString'}, {do: 'spawn', player: 5, vehicle: 'tank', x: 0, z: 0}, {do: 'spawn', player: 0, vehicle: 'toString', x: 0, z: 0}, {do: 'spawn', player: 0, vehicle: 'tank', x: null, z: 0},
-		{do: 'mod', player: 0, mod: 'constructor', on: true}, {do: 'rate', player: 0, rate: 'income', value: 99}, {do: 'site', player: 0, site: 'x', kind: 'turret'}, {do: 'pace', value: -1}]) {
+		{do: 'give', player: 0, amount: 0.5}, {do: 'give', player: 0, amount: '5'}, {do: 'give', player: 0}, {do: 'mod', player: 0, mod: 'constructor', on: true}, {do: 'rate', player: 0, rate: 'income', value: 99}, {do: 'site', player: 0, site: 'x', kind: 'turret'}, {do: 'pace', value: -1}]) {
 		test(wrong)
 	}
 	assert.equal(JSON.stringify(state), copy)
@@ -727,14 +730,14 @@ test('testing mode: switches for each player', () => {
 	assert.ok(sees('a') && me.known.every(Boolean) && !other.known.every(Boolean))
 	mod(0, 'sight', false)
 	assert.ok(!sees('a'))
-	// Building at once, without power and limits
+	// Building at once, without limits
 	mod(0, 'instant')
 	mod(0, 'materials')
-	mod(0, 'power')
 	mod(0, 'limits')
-	me.machines = me.machines.filter(m => m.type === 'light')
+	me.machines = me.machines.filter(m => ['light', 'generator'].includes(m.type))
+	const light = me.machines.find(m => m.type === 'light')
 	for (let i = 0; i < 8; i++) {
-		act(state, 'a', {type: 'queue', id: me.machines[0].id, vehicle: 'jeep'})
+		act(state, 'a', {type: 'queue', id: light.id, vehicle: 'jeep'})
 	}
 	act(state, 'a', {type: 'build', machine: 'heavy', x: 0, y: 4, turned: false})
 	run(state, 1)
@@ -752,6 +755,51 @@ test('testing mode: switches for each player', () => {
 	test({do: 'rate', player: 1, rate: 'income', value: 5})
 	assert.deepEqual([me.income, other.income], [1, 5])
 	assert.deepEqual(view(state, 'a').testing.players[1].income, 5)
+	assert.deepEqual(JSON.parse(JSON.stringify(state)), state)
+})
+
+test('testing mode: nobody changes the rules of another person', () => {
+	const {state} = testMatch()
+	const copy = JSON.stringify(state.players)
+	for (const action of [{do: 'mod', mod: 'immortal', on: true}, {do: 'rate', rate: 'income', value: 5}, {do: 'give', amount: 100}, {do: 'heal'}]) {
+		act(state, 'a', {type: 'test', player: 1, ...action})
+	}
+	assert.equal(JSON.stringify(state.players), copy)
+	act(state, 'a', {type: 'test', do: 'spawn', player: 1, vehicle: 'tank', x: 0, z: 0})
+	assert.equal(state.units[0].owner, 1, 'but both may place vehicles for both')
+	act(state, 'a', {type: 'test', do: 'remove', id: state.units[0].id})
+	assert.equal(state.units.length, 0)
+	const alone = createState(['a'], 1)
+	act(alone, 'a', {type: 'start', level: 'easy', settings: {testing: true}})
+	act(alone, 'a', {type: 'test', do: 'mod', player: 1, mod: 'immortal', on: true})
+	assert.ok(alone.players[1].mods.immortal, 'a computer has no say')
+})
+
+test('the match is recorded for the graphs', () => {
+	const state = newMatch(1)
+	const numbers = (row, player, name) => row[1 + player][Object.keys(GRAPHS).indexOf(name)]
+	placeFree(state, 'a')
+	state.players[0].stats.built = {tank: 2}
+	run(state, 30)
+	assert.equal(view(state, 'a').history, null, 'a secret until the end')
+	const {rows} = state.history
+	assert.ok(rows.length >= 6 && rows.length <= 8)
+	assert.ok(numbers(rows.at(-1), 0, 'income') > 0 && numbers(rows.at(-1), 1, 'income') === 0)
+	assert.equal(numbers(rows.at(-1), 0, 'production'), 2 * VEHICLES.tank.cost)
+	assert.equal(numbers(rows.at(-1), 1, 'army'), 2 * VEHICLES.jeep.cost)
+	// Long matches don't get more and more points
+	for (let i = 0; i < 1500; i++) {
+		state.time += 5
+		record(state)
+	}
+	assert.ok(state.history.rows.length <= 121 && state.history.rows.length > 50)
+	state.hqs[1].hp = 0
+	state.winner = 0
+	record(state)
+	assert.equal(numbers(state.history.rows.at(-1), 1, 'hq'), 0)
+	assert.ok(view(state, 'a').history.length > 50)
+	assert.equal(view(state, 'a').history, null, 'not again right away')
+	assert.ok(view(state, 'c').history, 'spectators get it too')
 	assert.deepEqual(JSON.parse(JSON.stringify(state)), state)
 })
 

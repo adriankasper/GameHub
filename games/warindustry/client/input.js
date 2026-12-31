@@ -304,6 +304,13 @@ export function createInput(root, world, actors, game) {
 	}
 
 	function onKey(e) {
+		// Typing into the testing menu
+		if (e.target.matches?.('input[type=text]')) {
+			if (e.code === 'Escape') {
+				e.target.blur()
+			}
+			return
+		}
 		if (e.ctrlKey || e.metaKey || e.altKey) {
 			return
 		}
@@ -391,10 +398,12 @@ export function createInput(root, world, actors, game) {
 			}
 			const machine = game.tool?.type === 'place' ? ghostMachine() : null
 			actors.showGhost(machine, machine && fits(game.view.me.machines, machine))
-			const {vision, radius} = game.tool?.type === 'flight' ? VEHICLES[game.tool.vehicle].flight : {}
+			// Planes that are deployed, or placed in testing mode for either side
+			const {vision, radius} = ['flight', 'spawn'].includes(game.tool?.type) && VEHICLES[game.tool.vehicle].flight || {}
+			const owner = game.tool?.player ?? game.view.side
 			const at = vision || radius ? world.pick(mouse.x, mouse.y) : null
 			actors.showArea(at, vision ?? radius)
-			actors.showRoute(at && flightPath(game.tool.vehicle, game.view.side, game.view.hqs[game.view.side], at))
+			actors.showRoute(at && flightPath(game.tool.vehicle, owner, game.view.hqs[owner], at))
 			canvas.style.cursor = game.tool ? 'crosshair' : ''
 		},
 		destroy() {

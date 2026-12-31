@@ -94,16 +94,26 @@ export const SETTINGS = {
 	army: {name: 'Army size', about: 'Vehicles on the battlefield, motor pools add to it', options: [20, 40, 60, 80], start: 40, unit: ''}
 }
 
-// Testing mode: what can be switched on for each player, and how fast time can pass
+// Testing mode: what can be changed for each player, and how fast time can pass.
+// lifts: this takes a normal rule away, so the menu shows the rule as switched off
 export const MODS = {
-	materials: {name: 'Free materials', about: 'Machines, vehicles and supplies cost nothing'},
-	power: {name: 'Free power', about: 'Machines always have power'},
-	sight: {name: 'No fog of war', about: 'Sees the whole map, even into forests. Vehicles see it as well and shoot at everything in range'},
+	materials: {name: 'Infinite materials', about: 'Machines, vehicles and supplies cost nothing'},
+	sight: {name: 'Fog of war', about: 'Switched off, the whole map is seen, even into forests. Vehicles see it as well and shoot at everything in range', lifts: true},
 	instant: {name: 'Instant building', about: 'Machines, vehicles and forward positions are finished at once'},
-	limits: {name: 'No limits', about: 'Any number of vehicles and motor pools'},
+	limits: {name: 'Army limit', about: 'Switched off, there can be any number of vehicles and motor pools', lifts: true},
 	immortal: {name: 'Invincible', about: 'Vehicles, planes, positions and the HQ take no damage'}
 }
 export const PACES = [0, 0.5, 1, 2, 4]
+
+// What is recorded during a match, for the graphs after it. most: fixed top of the graph, least: its top is never lower
+export const GRAPHS = {
+	income: {title: 'Income', about: 'Materials earned per second', unit: '/s', least: 2},
+	materials: {title: 'Materials in storage', about: 'Not spent yet', least: 100},
+	production: {title: 'Production', about: 'What all vehicles built so far cost', least: 100},
+	army: {title: 'Army', about: 'What the vehicles on the battlefield cost', least: 100},
+	positions: {title: 'Forward positions', about: 'Finished ones', least: 2, steps: true},
+	hq: {title: 'HQ health', about: 'What is left of it', unit: '%', most: 100}
+}
 
 // costStep: how much more each further one costs. With 150 and 75, opening with five extractors beat everything else.
 // Now one or two with an early forward position do better, and more only pay off later

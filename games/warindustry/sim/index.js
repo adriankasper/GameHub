@@ -13,6 +13,7 @@ import {tell} from './events.js'
 import {assignWrecks, stepWrecks, unloadOrder} from './salvage.js'
 import {createAI, think} from './ai.js'
 import {testAction} from './testing.js'
+import {createHistory, record} from './history.js'
 import {armyLimit, cancel, createFactory, demolish, enqueue, isInUse, loadPrice, place, rally, repeat, stepFactory, toggle} from './factory.js'
 
 const STEP = 0.1
@@ -49,7 +50,8 @@ export function createState(seats = [], seed = Math.floor(Math.random() * 1e9), 
 		flights: [],
 		wrecks: [],
 		players: [0, 1].map(() => ({...createFactory(), plans: {}, alerts: {}, known: new Array(CELLS).fill(0), events: [], eventNo: 0})),
-		audience: {events: [], eventNo: 0}
+		audience: {events: [], eventNo: 0},
+		history: createHistory()
 	}
 	for (const owner of [0, 1]) {
 		RULES.startUnits.forEach((type, i) => spawn(state, owner, type, state.hqs[owner], 14, (i - (RULES.startUnits.length - 1) / 2) * 6))
@@ -108,6 +110,7 @@ export function tick(state, dt, players) {
 	if (left >= 0 && state.winner === null && state.ids[1 - left]) {
 		state.winner = 1 - left
 		state.reason = 'left'
+		record(state)
 	}
 	// Equal steps keep results independent of how evenly the browser calls us
 	state.rest += dt * state.pace
@@ -136,6 +139,7 @@ function step(state, dt) {
 	if (state.ai) {
 		think(state, 1, state.ai, action => ACTIONS[action.type](state, 1, action))
 	}
+	record(state)
 }
 
 const ACTIONS = {
@@ -273,7 +277,7 @@ export function onAction(state, playerId, action) {
 		}
 	} else if (action.type === 'test') {
 		if (state.settings.testing && state.winner === null) {
-			testAction(state, action)
+			testAction(state, player, action)
 		}
 	} else if (state.winner === null && Object.hasOwn(ACTIONS, action.type)) {
 		ACTIONS[action.type](state, player, action)
