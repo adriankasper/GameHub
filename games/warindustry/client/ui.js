@@ -222,7 +222,8 @@ export function createUI(root, game, {leave, endGame}) {
 	function overview(player) {
 		const me = game.view.factories[player]
 		const machines = Object.entries(count(me.machines.filter(m => !MACHINES[m.type].makes)))
-		const ready = Object.entries(count(me.ready))
+		const amounts = count(me.ready)
+		const ready = Object.keys(VEHICLES).filter(type => amounts[type]).map(type => [type, amounts[type]])
 		const list = (items, defs, empty) => `<div class="wi-list">${items.map(([type, n]) => `<span title="${defs[type].name}">${icon(type, 'small')}${n}</span>`).join('') || `<small>${empty}</small>`}</div>`
 		return `<section class="${player === Math.max(0, game.view.side) ? 'own' : 'foe'}"><h3>${safe(game.names[player])}</h3><div class="wi-numbers">${stats({me})}</div></section>
 			<section><h3>Ready to deploy</h3>${list(ready, VEHICLES, 'Nothing')}</section>
@@ -282,12 +283,16 @@ export function createUI(root, game, {leave, endGame}) {
 		const {me} = view
 		const depots = view.sites.filter(s => s.side === 'mine' && s.kind === 'depot' && s.status === 'active')
 		const points = [{id: 'base', name: 'Main base', type: 'hq'}, ...depots.map((d, i) => ({id: d.id, name: `Depot ${i + 1}`, type: 'depot'}))]
-		const ready = Object.entries(count(me.ready))
+		const amounts = count(me.ready)
 		const full = me.army >= me.armyLimit
-		const items = ready.map(([type, n]) => {
-			const {id} = me.ready.find(r => r.type === type)
+		// Light, heavy, planes. Each keeps its place even with none left, or the buttons would jump around while deploying
+		const items = Object.keys(VEHICLES).map(type => {
 			const {name, flight, cargo} = VEHICLES[type]
-			const badge = `${n}/${stockLimit(me, type)}`
+			const badge = `${amounts[type] ?? 0}/${stockLimit(me, type)}`
+			if (!amounts[type]) {
+				return tile(type, name, 'None', {}, {badge, off: true, title: VEHICLE_TIPS[type]})
+			}
+			const {id} = me.ready.find(r => r.type === type)
 			if (flight) {
 				return tile(type, name, 'Pick a target', {ui: 'tool', tool: {type: 'flight', vehicle: type}}, {badge, on: game.tool?.vehicle === type, title: VEHICLE_TIPS[type]})
 			}
@@ -299,7 +304,7 @@ export function createUI(root, game, {leave, endGame}) {
 		})
 		const choice = points.length > 1 ? `<div class="wi-chips">${points.map(p => button(`${icon(p.type, 'small')}${p.name}`, {ui: 'point', id: p.id}, {on: game.point === p.id})).join('')}</div>` : ''
 		return `<section class="wi-ready"><h3>Ready to deploy</h3>${full ? '<p class="bad">Your army is full. Build a motor pool, or self-destruct vehicles you no longer need</p>' : ''}${choice}
-			${items.length ? `<div class="wi-tiles">${items.join('')}</div>` : '<small>Finished vehicles wait here</small>'}</section>`
+			${me.ready.length ? `<div class="wi-tiles">${items.join('')}</div>` : '<small>Finished vehicles wait here</small>'}</section>`
 	}
 
 	// The numbers that matter when deciding where to send something

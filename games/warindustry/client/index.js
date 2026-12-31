@@ -66,9 +66,8 @@ export function mount(el, {state, players, spectators, selfId, send, leave, endG
 	const minimap = createMinimap(ui.map, side, fog.canvas, (x, z) => world.goTo(x, z))
 	let seenEvents = 0
 	let alert = null
-	// The changed part of the map that still has to be painted
-	const everything = {c1: 0, r1: 0, c2: MAP.cols - 1, r2: MAP.rows - 1}
-	let dirty = {...everything}
+	// Whether the ground still has to be redrawn
+	let dirty = true
 	let sinceTerrain = 1
 	// Which side a spectator jumps to next
 	let turn = 1
@@ -171,7 +170,7 @@ export function mount(el, {state, players, spectators, selfId, send, leave, endG
 			}
 			seenEvents = 0
 			alert = null
-			dirty = {...everything}
+			dirty = true
 		}
 		game.view = next
 		world.openCompounds(game.watching)
@@ -185,11 +184,7 @@ export function mount(el, {state, players, spectators, selfId, send, leave, endG
 				const i = r * MAP.cols + c
 				if (known[i] !== +row[c]) {
 					known[i] = +row[c]
-					dirty ??= {c1: c, r1: +r, c2: c, r2: +r}
-					dirty.c1 = Math.min(dirty.c1, c)
-					dirty.c2 = Math.max(dirty.c2, c)
-					dirty.r1 = Math.min(dirty.r1, +r)
-					dirty.r2 = Math.max(dirty.r2, +r)
+					dirty = true
 				}
 			}
 		}
@@ -233,8 +228,8 @@ export function mount(el, {state, players, spectators, selfId, send, leave, endG
 		sinceMap += dt
 		// Exploring changes the ground all the time, a few redraws a second are enough
 		if (dirty && sinceTerrain > 0.3) {
-			world.setTerrain(known, dirty)
-			dirty = null
+			world.setTerrain(known)
+			dirty = false
 			sinceTerrain = 0
 			minimap.setTerrain(known)
 		}

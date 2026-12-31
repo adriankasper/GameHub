@@ -1,13 +1,14 @@
 // The battlefield itself: ground, trees, fog, light and the camera
 import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js'
 import {FACTORY, HQ_X, MAP} from '../data.js'
-import {CELLS, DEPTH, FOREST, LAKE, ROAD, WIDTH, cellX, cellZ, clamp} from '../sim/grid.js'
+import {CELLS, DEPTH, FOREST, WIDTH, cellX, cellZ, clamp} from '../sim/grid.js'
+import {createGround} from './ground.js'
 import {createMist} from './mist.js'
+import {createRoads} from './roads.js'
 import {buildScenery, heightAt} from './scenery.js'
 
 export {THREE}
 
-const PIXELS = 8
 const FARTHEST = 420
 const PITCH = 1.05
 // Factories lie just outside the battlefield, where no vehicle can go
@@ -30,53 +31,8 @@ export function worldToFactory(side, x, z) {
 	return {x: z * f / FACTORY.cell + FACTORY.cols / 2, y: (-x * f - WIDTH / 2 - 5) / FACTORY.cell}
 }
 
-// The same speckle everywhere, so redrawing doesn't make the ground flicker
+// Always the same for a cell, so trees stay where they are when they are planted again
 const noise = i => (Math.sin(i * 127.1) * 43758.5453 % 1 + 1) % 1
-
-// Only repaints the cells inside box, the whole map would be too slow while exploring
-function paintGround(c, known, box) {
-	const c1 = Math.max(0, box.c1 - 2)
-	const r1 = Math.max(0, box.r1 - 2)
-	const c2 = Math.min(MAP.cols - 1, box.c2 + 2)
-	const r2 = Math.min(MAP.rows - 1, box.r2 + 2)
-	const each = (visit, spare = 1) => {
-		// Neighbours outside the box reach into it
-		for (let row = Math.max(0, r1 - spare); row <= Math.min(MAP.rows - 1, r2 + spare); row++) {
-			for (let col = Math.max(0, c1 - spare); col <= Math.min(MAP.cols - 1, c2 + spare); col++) {
-				visit(row * MAP.cols + col, (col + 0.5) * PIXELS, (row + 0.5) * PIXELS)
-			}
-		}
-	}
-	const dots = (type, colour, size) => {
-		c.fillStyle = colour
-		c.beginPath()
-		each((i, x, y) => {
-			if (known[i] === type + 1) {
-				c.moveTo(x + size, y)
-				c.arc(x, y, size, 0, 6.3)
-			}
-		})
-		c.fill()
-	}
-	c.save()
-	c.beginPath()
-	c.rect(c1 * PIXELS, r1 * PIXELS, (c2 - c1 + 1) * PIXELS, (r2 - r1 + 1) * PIXELS)
-	c.clip()
-	c.fillStyle = '#87995a'
-	c.fillRect(c1 * PIXELS, r1 * PIXELS, (c2 - c1 + 1) * PIXELS, (r2 - r1 + 1) * PIXELS)
-	each((i, x, y) => {
-		for (let n = 0; n < 2; n++) {
-			c.fillStyle = noise(i * 2 + n) > 0.5 ? '#92a462' : '#7d9053'
-			c.fillRect(x + (noise(i + n * 0.3) - 0.5) * PIXELS, y + (noise(i + n * 0.7 + 0.2) - 0.5) * PIXELS, 5, 3)
-		}
-	})
-	dots(FOREST, '#5d7440', PIXELS * 0.85)
-	dots(ROAD, '#9c8a66', PIXELS * 0.95)
-	dots(ROAD, '#b5a27b', PIXELS * 0.76)
-	dots(LAKE, '#c0b083', PIXELS * 1.05)
-	dots(LAKE, '#3f7f9f', PIXELS * 0.75)
-	c.restore()
-}
 
 export function createScene(root, side) {
 	const renderer = new THREE.WebGLRenderer({antialias: true})
@@ -106,14 +62,8 @@ export function createScene(root, side) {
 		scene.add(m)
 		return m
 	}
-	const canvas = document.createElement('canvas')
-	canvas.width = MAP.cols * PIXELS
-	canvas.height = MAP.rows * PIXELS
-	const paint = canvas.getContext('2d')
-	const ground = new THREE.CanvasTexture(canvas)
-	ground.colorSpace = THREE.SRGBColorSpace
-	ground.anisotropy = 4
-	flat(WIDTH, DEPTH, new THREE.MeshLambertMaterial({map: ground}), 0, 0, 0)
+	const ground = createGround(scene)
+	const roads = createRoads(scene)
 
 	// Both compounds are walled. A player sees the enemy's as a closed block, whatever is inside
 	const wall = new THREE.MeshLambertMaterial({color: 0x6d7068})
@@ -230,9 +180,9 @@ export function createScene(root, side) {
 			}
 			return {x: (point.x + 1) / 2 * innerWidth, y: (1 - point.y) / 2 * innerHeight}
 		},
-		setTerrain(known, box) {
-			paintGround(paint, known, box)
-			ground.needsUpdate = true
+		setTerrain(known) {
+			ground.setTerrain(known)
+			roads.setTerrain(known)
 			plantTrees(known)
 		},
 		// Directions are as seen on the screen
@@ -297,6 +247,7 @@ export function createScene(root, side) {
 			sun.shadow.camera.updateProjectionMatrix()
 			sun.position.set(look.x - 45, 100, look.z - 35)
 			sun.target.position.set(look.x, 0, look.z)
+			ground.draw(dt)
 			mist.render(dt)
 		},
 		destroy() {
@@ -306,6 +257,7 @@ export function createScene(root, side) {
 				o.material?.dispose?.()
 			})
 			mist.destroy()
+			ground.destroy()
 			renderer.dispose()
 			renderer.forceContextLoss()
 		}
