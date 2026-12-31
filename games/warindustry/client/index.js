@@ -101,8 +101,8 @@ export function mount(el, {state, players, spectators, selfId, send, leave, endG
 			game.point = id
 			ui.update()
 		},
-		// A command from a button or a key. Most need a place to be clicked next
-		command(name) {
+		// A command from a button or a key. Most need a place to be clicked next. queue: after their other orders
+		command(name, queue = false) {
 			const units = game.view.units.filter(u => u.owner === side && game.selection.has(u.id))
 			if (!units.length || game.view.winner !== null) {
 				return
@@ -122,6 +122,9 @@ export function mount(el, {state, players, spectators, selfId, send, leave, endG
 					game.act({type: 'destruct', ids})
 					game.setTool(null)
 				}
+			} else if (name === 'collect' || name === 'unload') {
+				// They find the nearest wreck or workshop themselves
+				game.act({type: 'order', ids, order: name, queue})
 			} else if (name === 'mode') {
 				game.act({type: 'mode', ids, silent: !units.every(u => u.silent)})
 			} else if (name !== 'bombard' || units.some(u => VEHICLES[u.type].weapon?.shell)) {

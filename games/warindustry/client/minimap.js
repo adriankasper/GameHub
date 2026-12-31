@@ -57,6 +57,9 @@ export function createMinimap(canvas, side, fogCanvas, onPick) {
 				dot(h.x, h.z, 14, '#111')
 				dot(h.x, h.z, 11, h.owner === home ? '#5b9cf5' : '#ff6b5e')
 			}
+			for (const w of view.wrecks.filter(w => w.left !== undefined)) {
+				dot(w.x, w.z, 3, '#d9b36b')
+			}
 			for (const u of view.units) {
 				dot(u.x, u.z, 4, u.owner === home ? '#a9d0ff' : '#ff4a3a')
 			}

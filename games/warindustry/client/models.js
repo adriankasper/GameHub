@@ -423,7 +423,63 @@ export function assembly(type, mine, w, d) {
 	}
 }
 
-// Replaces every material, for wrecks, ghosts and landmarks
+// A burnt out vehicle as a single shape, because after a long fight there are many of them
+export function wreckModel(type, paint) {
+	const name = `wreck ${type}`
+	if (!shapes.has(name)) {
+		const {group} = model(type, true)
+		group.updateMatrixWorld(true)
+		const points = []
+		const normals = []
+		group.traverse(o => {
+			if (o.isMesh) {
+				const piece = (o.geometry.index ? o.geometry.toNonIndexed() : o.geometry.clone()).applyMatrix4(o.matrixWorld)
+				for (const n of piece.attributes.position.array) {
+					points.push(n)
+				}
+				for (const n of piece.attributes.normal.array) {
+					normals.push(n)
+				}
+				piece.dispose()
+			}
+		})
+		const whole = new THREE.BufferGeometry()
+		whole.setAttribute('position', new THREE.Float32BufferAttribute(points, 3))
+		whole.setAttribute('normal', new THREE.Float32BufferAttribute(normals, 3))
+		shapes.set(name, whole)
+	}
+	const mesh = new THREE.Mesh(shapes.get(name), paint)
+	mesh.castShadow = true
+	mesh.receiveShadow = true
+	const group = new THREE.Group()
+	group.add(mesh)
+	return {group, turret: null}
+}
+
+const shades = new Map()
+
+// The same material in the shadow of trees. dark: from 0 to 1. Kept, because all vehicles share them
+function shaded(material, dark) {
+	const key = `${material.uuid} ${dark}`
+	if (!shades.has(key)) {
+		const copy = material.clone()
+		// Blue lasts longest, like in real shade
+		copy.color.multiply(new THREE.Color(1 - 0.78 * dark, 1 - 0.73 * dark, 1 - 0.7 * dark))
+		shades.set(key, copy)
+	}
+	return shades.get(key)
+}
+
+export function shade(group, dark) {
+	group.traverse(o => {
+		if (o.isMesh) {
+			o.userData.lit ??= o.material
+			o.material = dark ? shaded(o.userData.lit, dark) : o.userData.lit
+		}
+	})
+}
+
+// Replaces every material, for ghosts and landmarks
 export function tint(group, replacement) {
 	group.traverse(o => {
 		if (o.isMesh) {

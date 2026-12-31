@@ -4,6 +4,7 @@ import {AI, FACTORY, HQ, HQ_X, MACHINES, RULES, STRUCTURES, VEHICLES} from '../d
 import {cellAt} from './grid.js'
 import {gap} from './combat.js'
 import {bomberTime, flightPath} from './flights.js'
+import {findWrecks, workshops} from './salvage.js'
 import {armyLimit, canRally, capacity, fits, isLimited, price} from './factory.js'
 
 // How near an enemy has to come before the army answers
@@ -154,6 +155,10 @@ function manage(state, player, ai, level, enemies, danger, act) {
 	}
 
 	const supply = wantedSite(state, player, ai, level, enemies)
+	const spare = units.filter(u => u.cargo && !u.order)
+	if (spare.length && !danger && (!supply || weak)) {
+		act({type: 'order', ids: spare.map(u => u.id), order: 'unload'})
+	}
 	if (supply && !danger && !weak) {
 		const {site, kind} = supply
 		if (site.owner === null) {
@@ -251,6 +256,28 @@ function scout(state, player, ai, level, act) {
 	return busy
 }
 
+// Jeeps turn wrecks into supply trucks where no enemy is near. Returns the ones that are busy with it
+function salvage(state, player, ai, level, enemies, busy, act) {
+	const armed = enemies.filter(e => VEHICLES[e.type].weapon)
+	const places = [...state.sites.filter(s => ai.enemySites.includes(s.id)), state.hqs[1 - player]]
+	const calm = w => armed.every(e => gap(e, w) > GUARDED) && places.every(p => gap(p, w) > GUARDED)
+	const jeeps = state.units.filter(u => u.owner === player && u.type === 'jeep' && !busy.includes(u.id) && !ai.squad.includes(u.id))
+	const working = jeeps.filter(u => u.order?.type === 'collect')
+	const fleeing = working.filter(u => !calm(u) || !calm(u.order))
+	if (fleeing.length) {
+		act({type: 'order', ids: fleeing.map(u => u.id), order: 'stop'})
+	}
+	const going = working.filter(u => !fleeing.includes(u))
+	const wrecks = findWrecks(state, player).filter(w => calm(w) && !going.some(u => u.order.wreck === w.id))
+	const missing = u => VEHICLES.jeep.scrap - u.scrap
+	const jeep = jeeps.filter(u => !working.includes(u) && wrecks.length >= missing(u)).sort((a, b) => missing(a) - missing(b))[0]
+	if (jeep && going.length < level.collectors) {
+		act({type: 'order', ids: [jeep.id], order: 'collect', target: nearest(wrecks, jeep).id})
+		going.push(jeep)
+	}
+	return going.map(u => u.id)
+}
+
 // Sends a recon plane where it helps most: ahead of an attack, to land the scouts couldn't reach, or to find targets
 function survey(state, player, ai, level, enemies, act) {
 	const armed = enemies.filter(e => VEHICLES[e.type].weapon)
@@ -336,10 +363,9 @@ function command(state, player, ai, level, supplied, threat, busy, act) {
 		squad = []
 	}
 	const waiting = army.filter(u => !squad.includes(u))
-	const workshops = [state.hqs[player], ...state.sites.filter(s => s.owner === player && s.kind === 'depot' && s.status === 'active')]
 	const resting = level.repairs && !threat ? waiting.filter(u => health(u) < REST[u.repairing ? 1 : 0]) : []
 	for (const unit of resting.filter(u => !u.repairing)) {
-		const shop = nearest(workshops, unit)
+		const shop = nearest(workshops(state, player), unit)
 		send([unit], 'move', {x: shop.x + (player ? -1 : 1) * (HQ.radius + 5), z: shop.z}, act)
 	}
 	const reserve = waiting.filter(u => !resting.includes(u))
@@ -401,6 +427,7 @@ export function think(state, player, ai, act) {
 	bomb(state, player, ai, level, enemies, act)
 	survey(state, player, ai, level, enemies, act)
 	const supplied = manage(state, player, ai, level, enemies, danger, act)
-	const busy = scout(state, player, ai, level, act)
+	const scouts = scout(state, player, ai, level, act)
+	const busy = [...scouts, ...salvage(state, player, ai, level, enemies, scouts, act)]
 	command(state, player, ai, level, supplied, nearest(intruders, home), busy, act)
 }

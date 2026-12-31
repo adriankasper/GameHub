@@ -3,6 +3,7 @@ import {RULES, VEHICLES} from '../data.js'
 import {angleTo, clamp, inside} from './grid.js'
 import {count, gap, makeId} from './combat.js'
 import {SPECTATORS, tell} from './events.js'
+import {leaveWreck} from './salvage.js'
 import {seesGround, viewers} from './vision.js'
 
 // How long a plane that was hit takes to reach the ground
@@ -75,7 +76,7 @@ export const bomberTime = (from, to) => approach(from, to) / VEHICLES.bomber.fli
 export function launch(state, owner, type, x, z) {
 	const {x: hx, z: hz} = state.hqs[owner]
 	const {x: tx, z: tz} = inside(x, z)
-	const flight = {id: makeId(), type, owner, x: hx, z: hz, rot: 0, tx, tz, fall: null}
+	const flight = {id: makeId(), type, owner, x: hx, z: hz, rot: 0, tx, tz, fall: null, spotted: false}
 	if (type === 'bomber') {
 		const from = {x: hx, z: hz}
 		const to = {x: tx, z: tz}
@@ -160,7 +161,7 @@ function stepFall(state, f, dt) {
 		return true
 	}
 	const at = inside(f.x, f.z)
-	state.wrecks.push({id: makeId(), type: f.type, ...at, rot: f.rot, left: RULES.wreckTime})
+	leaveWreck(state, {...f, ...at}, true)
 	for (const player of [0, 1, SPECTATORS]) {
 		if (sees(state, player, f)) {
 			tell(state, player, {type: 'boom', ...at, size: 5})

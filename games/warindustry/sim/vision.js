@@ -8,28 +8,28 @@ export function planeSight(flight) {
 	return flight.type === 'bomber' ? flight.look > 0 ? def.look.radius : 0 : flight.phase === 'over' && flight.fall === null ? def.vision : 0
 }
 
-// Everything that gives a player vision. touch is how near a forest-hidden vehicle has to be
+// Everything that gives a player vision. touch is how near a forest-hidden vehicle has to be, noticed whether the other player knows about it
 export function viewers(state, player) {
 	const list = []
 	for (const unit of state.units) {
 		if (unit.owner === player) {
 			const def = VEHICLES[unit.type]
-			list.push({x: unit.x, z: unit.z, r: def.vision, touch: RULES.closeDetect + def.radius})
+			list.push({x: unit.x, z: unit.z, r: def.vision, touch: RULES.closeDetect + def.radius, noticed: unit.seen[1 - player]})
 		}
 	}
 	const hq = state.hqs[player]
-	list.push({x: hq.x, z: hq.z, r: HQ.vision, touch: RULES.closeDetect + HQ.radius})
+	list.push({x: hq.x, z: hq.z, r: HQ.vision, touch: RULES.closeDetect + HQ.radius, noticed: hq.seen[1 - player]})
 	for (const site of state.sites) {
 		if (site.owner === player) {
 			const def = STRUCTURES[site.kind]
-			list.push({x: site.x, z: site.z, r: site.status === 'active' ? def.vision : UNFINISHED.vision, touch: RULES.closeDetect + def.radius})
+			list.push({x: site.x, z: site.z, r: site.status === 'active' ? def.vision : UNFINISHED.vision, touch: RULES.closeDetect + def.radius, noticed: site.seen[1 - player]})
 		}
 	}
 	for (const flight of state.flights) {
 		const sight = flight.owner === player && planeSight(flight)
 		if (sight) {
 			// From above, forests hide nothing
-			list.push({x: flight.tx, z: flight.tz, r: sight, touch: sight})
+			list.push({x: flight.tx, z: flight.tz, r: sight, touch: sight, noticed: flight.spotted})
 		}
 	}
 	return list
@@ -38,10 +38,14 @@ export function viewers(state, player) {
 const within = (list, x, z, key) => list.some(v => Math.hypot(v.x - x, v.z - z) <= v[key])
 export const seesGround = (list, x, z) => within(list, x, z, 'r')
 
-function seesUnit(state, list, unit) {
-	const hidden = state.terrain[cellAt(unit.x, unit.z)] === FOREST && unit.reveal <= 0
-	return within(list, unit.x, unit.z, hidden ? 'touch' : 'r')
-}
+const inCover = (state, unit) => state.terrain[cellAt(unit.x, unit.z)] === FOREST && unit.reveal <= 0
+
+const seesUnit = (state, list, unit) => within(list, unit.x, unit.z, inCover(state, unit) ? 'touch' : 'r')
+
+// Whether its owner may believe that a unit is hidden. list: what the enemy sees with.
+// Only what the owner has noticed counts, or this would give away planes and vehicles they don't see
+export const seemsHidden = (state, list, unit) =>
+	inCover(state, unit) && !within(list.filter(v => v.noticed), unit.x, unit.z, 'touch')
 
 export function explore(state, player, list) {
 	const {known} = state.players[player]
@@ -64,6 +68,10 @@ export function updateVision(state) {
 		}
 		for (const thing of [...state.hqs, ...state.sites]) {
 			thing.seen[player] = thing.owner === player || seesGround(list, thing.x, thing.z)
+		}
+		for (const flight of state.flights) {
+			// Once seen looking down it counts until it's gone, even if it circles out of sight for a moment
+			flight.spotted ||= flight.owner !== player && planeSight(flight) > 0 && seesGround(list, flight.x, flight.z)
 		}
 		for (const site of state.sites) {
 			site.found[player] ||= site.seen[player]

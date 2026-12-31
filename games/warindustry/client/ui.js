@@ -22,8 +22,8 @@ const ABOUT = {
 	depot: () => 'Deploy vehicles from here. Repairs vehicles nearby'
 }
 const VEHICLE_TIPS = {
-	jeep: 'Fast scout, weak against armour',
-	truck: 'Builds and repairs forward positions',
+	jeep: 'Fast scout, weak against armour. Turns wrecks of your vehicles into a supply truck',
+	truck: 'Builds and repairs forward positions, or brings its supplies back',
 	tank: 'Strong all-rounder. Keep them apart when bombers are around',
 	artillery: 'Outranges everything, but slow and nearly blind',
 	recon: 'Reveals a large area for a while, even inside forests. Turrets and the HQ shoot it down',
@@ -53,10 +53,12 @@ const HELP = `
 		<li>Every finished forward position earns <b>+${RULES.positionIncome}/s</b> per 100 materials its building costs, without power. The one in the centre of the map earns <b>+${RULES.centreBonus}/s</b> more. Each further extractor costs ${MACHINES.extractor.costStep} more than the last.</li>
 		<li>With a <b>rally point</b>, finished vehicles drive there on their own, fight what they meet and hold the place. <b>Repeat</b> keeps a factory making what is in its queue.</li>
 		<li>Up to ${RULES.unitCap} vehicles can be on the battlefield. A <b>motor pool</b> adds ${MACHINES.pool.army}. Of each kind a few more can wait to be deployed: factories skip a kind that is fully stocked. <b>Self-destruct</b> vehicles to make room for better ones.</li>
-		<li><b>Forests</b> hide vehicles until an enemy almost touches them. Firing gives them away, so use silent mode for ambushes.</li>
+		<li><b>Forests</b> hide vehicles until an enemy almost touches them. Firing gives them away, so use silent mode for ambushes. Your vehicles look <b>darker</b> while no enemy you know of can see them there.</li>
 		<li><b>Artillery</b> outranges everything and flattens forests, but is nearly blind and slow.</li>
 		<li><b>Bombers</b> punish tanks that stand close together. <b>Recon planes</b> see even into forests. <b>Turrets</b> and the <b>HQ</b> shoot down every plane that comes within their range.</li>
 		<li>Out of sight, a forward position looks the way you last saw it. It may have changed since.</li>
+		<li>Vehicles the enemy destroys leave <b>wrecks</b> for ${RULES.wreckTime / 60} minutes. <b>G</b> sends jeeps to collect yours: ${VEHICLES.jeep.scrap} of them turn a jeep into a loaded supply truck.</li>
+		<li><b>U</b> brings a truck's supplies back to the nearest HQ or depot, for ${VEHICLES.truck.cargo} materials. That can be more than you have room for. The truck is used up.</li>
 		<li>Vehicles are <b>repaired</b> near your HQ and depots. A supply truck repairs a damaged position.</li>
 	</ul>`
 
@@ -157,7 +159,8 @@ export function createUI(root, game, {leave, endGame}) {
 		target.blur()
 	})
 
-	function run(action) {
+	// later: Shift was held
+	function run(action, later) {
 		if (action.ui === 'leave') {
 			leave()
 		} else if (action.ui === 'end') {
@@ -178,7 +181,7 @@ export function createUI(root, game, {leave, endGame}) {
 		} else if (action.ui === 'fly') {
 			game.toggleFly()
 		} else if (action.ui === 'command') {
-			game.command(action.name)
+			game.command(action.name, later)
 		} else if (action.ui === 'tool') {
 			game.setTool(action.tool)
 		} else if (action.ui === 'point') {
@@ -201,7 +204,7 @@ export function createUI(root, game, {leave, endGame}) {
 		// Keyboard clicks have no detail
 		if (target && !target.disabled && (e.type === 'pointerdown' ? e.button === 0 : e.detail === 0)) {
 			e.preventDefault()
-			run(JSON.parse(target.dataset.act))
+			run(JSON.parse(target.dataset.act), e.shiftKey)
 		}
 	}
 	page.addEventListener('pointerdown', onPress)
@@ -329,12 +332,20 @@ export function createUI(root, game, {leave, endGame}) {
 		if (units.some(u => VEHICLES[u.type].weapon?.shell)) {
 			commands.push(button('Bombard<small>B</small>', {ui: 'command', name: 'bombard'}, {on: game.tool?.order === 'bombard'}))
 		}
+		if (units.some(u => VEHICLES[u.type].scrap)) {
+			commands.push(button('Collect wrecks<small>G</small>', {ui: 'command', name: 'collect'}, {on: units.some(u => u.order?.type === 'collect'), title: `Jeeps drive to the nearest wrecks of your vehicles. ${VEHICLES.jeep.scrap} turn a jeep into a loaded supply truck`}))
+		}
+		if (units.some(u => u.cargo)) {
+			commands.push(button('Return supplies<small>U</small>', {ui: 'command', name: 'unload'}, {on: units.some(u => u.order?.type === 'unload'), title: `Drives to the nearest HQ or depot. You get ${VEHICLES.truck.cargo} materials, the truck is used up`}))
+		}
 		commands.push(button(`Silent<small>V</small>`, {ui: 'command', name: 'mode'}, {on: silent, title: 'Only fire back when attacked'}))
 		commands.push(button(`${game.arming ? 'Click again' : 'Self-destruct'}<small>Del</small>`, {ui: 'command', name: 'destruct'}, {on: game.arming, title: 'Blows up the selected vehicles to make room for others. Nothing is paid back'}))
 		const waiting = Math.max(...units.map(u => u.queue?.length ?? 0))
 		const queued = waiting ? `<p>${waiting} more order${waiting === 1 ? '' : 's'} waiting</p>` : ''
-		const cargo = units.some(u => u.cargo) ? '<p>Right click a forward position to deliver supplies</p>' : ''
-		return `<h3>${title}</h3>${about}<div class="wi-row">${commands.join('')}</div>${queued}${cargo}`
+		const cargo = units.some(u => u.cargo) ? '<p>Right click a forward position to deliver supplies, or your HQ or a depot to bring them back</p>' : ''
+		const {scrap} = units.length === 1 ? only : {}
+		const wrecks = scrap ? bars([['Wrecks', scrap / VEHICLES[only.type].scrap, `${scrap}/${VEHICLES[only.type].scrap}`, 'build']]) : ''
+		return `<h3>${title}</h3>${about}${wrecks}<div class="wi-row">${commands.join('')}</div>${queued}${cargo}`
 	}
 
 	// Construction and health of an unfinished position. How far the enemy is isn't known

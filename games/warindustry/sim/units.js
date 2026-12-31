@@ -3,6 +3,7 @@ import {RULES, TERRAIN_SPEED, VEHICLES} from '../data.js'
 import {DEPTH, WIDTH, angleTo, cellAt, clamp} from './grid.js'
 import {findPath} from './path.js'
 import {engage, explode, findEnemy, gap, makeId, pickTarget, reach} from './combat.js'
+import {collect, unload} from './salvage.js'
 import {deliver} from './sites.js'
 
 // Searches are spread over steps, so ordering a big army doesn't cause a hitch
@@ -18,6 +19,7 @@ export function createUnit(type, owner, x, z) {
 		queue: [], // orders to follow after the current one
 		path: null, goal: null, stuck: 0, near: FAR, reload: 0, reveal: 0, target: null, hitBy: null, hitAt: -99,
 		seen: [owner === 0, owner === 1], cargo: 0, repairing: false,
+		scrap: 0, // wrecks collected so far
 		fuse: null // seconds until it blows itself up
 	}
 }
@@ -137,7 +139,18 @@ function plan(state, unit, weapon) {
 			return {goal: gap(unit, order) <= weapon.range ? null : order, point: order}
 		case 'retreat':
 			return {goal: order}
+		case 'collect': {
+			const goal = collect(state, unit)
+			return goal ? {goal, target: pick()} : {}
+		}
+		case 'unload':
+			return {goal: unload(state, unit)}
 		case 'supply':
+			if (!unit.cargo) {
+				// Meant for after it became a truck, which didn't happen
+				unit.order = null
+				return {}
+			}
 			if (gap(unit, order) <= RULES.deliverRange) {
 				deliver(state, unit)
 				return {}
@@ -150,7 +163,11 @@ function plan(state, unit, weapon) {
 
 function arrive(unit) {
 	const {order} = unit
-	if (unit.queue.length) {
+	if (order?.type === 'collect') {
+		// As near as it gets, but not near enough: leave that one out
+		order.skip = [...order.skip ?? [], order.wreck]
+		order.wreck = null
+	} else if (unit.queue.length) {
 		unit.order = null
 	} else if (order?.type === 'attack') {
 		// Hold what was taken

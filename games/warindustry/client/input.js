@@ -1,12 +1,12 @@
 // Mouse and keyboard: moving the camera, selecting and giving orders
-import {VEHICLES} from '../data.js'
+import {STRUCTURES, VEHICLES} from '../data.js'
 import {DEPTH, WIDTH} from '../sim/grid.js'
 import {canRally, fits, footprint} from '../sim/factory.js'
 import {flightPath} from '../sim/flights.js'
 import {worldToFactory} from './scene.js'
 
 const PAN = {KeyW: [0, -1], ArrowUp: [0, -1], KeyS: [0, 1], ArrowDown: [0, 1], KeyA: [-1, 0], ArrowLeft: [-1, 0], KeyD: [1, 0], ArrowRight: [1, 0]}
-const COMMANDS = {KeyQ: 'attack', KeyE: 'defend', KeyR: 'retreat', KeyB: 'bombard', KeyM: 'move'}
+const COMMANDS = {KeyQ: 'attack', KeyE: 'defend', KeyR: 'retreat', KeyB: 'bombard', KeyM: 'move', KeyG: 'collect', KeyU: 'unload'}
 
 // game holds what the screen shares: view, selection, tool, watching, waiting, toast(), act(), select(), setTool(), factories(), goHome(), goFactory(), goAlert(), toggleFly()
 export function createInput(root, world, actors, game) {
@@ -57,6 +57,8 @@ export function createInput(root, world, actors, game) {
 
 	const enemyAt = (x, y) => nearest(game.view.units.filter(u => u.owner !== game.view.side), x, y, Math.max(16, scale() * 2.5)) ??
 		nearest([...game.view.sites.filter(s => s.side === 'enemy'), ...game.view.hqs.filter(h => h.owner !== game.view.side && h.seen)], x, y, scale() * 5, 2)
+	const wreckAt = (x, y) => nearest(game.view.wrecks.filter(w => w.owner === game.view.side && w.left !== undefined), x, y, Math.max(16, scale() * 3))
+	const homeAt = (x, y) => nearest(game.view.hqs.filter(h => h.owner === game.view.side), x, y, scale() * 7, 2)
 	const siteAt = (x, y) => nearest(game.view.sites, x, y, Math.max(16, scale() * 4))
 
 	// queue: do it after what they were told before
@@ -107,6 +109,21 @@ export function createInput(root, world, actors, game) {
 		}
 		const site = siteAt(x, y)
 		const trucks = units.filter(u => u.cargo)
+		const jeeps = units.filter(u => VEHICLES[u.type].scrap)
+		const wreck = jeeps.length && wreckAt(x, y)
+		// A finished depot takes supplies back, unless it needs them itself
+		const depot = site?.side === 'mine' && site.kind === 'depot' && site.status === 'active' && site.hp >= STRUCTURES.depot.hp ? site : null
+		const store = trucks.length && (homeAt(x, y) ?? depot)
+		if (wreck || store) {
+			const [able, name, goal] = wreck ? [jeeps, 'collect', wreck] : [trucks, 'unload', store]
+			game.act({type: 'order', ids: able.map(u => u.id), order: name, target: goal.id, queue})
+			actors.ping(goal.x, goal.z, name)
+			const rest = units.filter(u => !able.includes(u)).map(u => u.id)
+			if (rest.length) {
+				game.act({type: 'order', ids: rest, order: 'move', queue, x: goal.x, z: goal.z})
+			}
+			return
+		}
 		if (site && trucks.length && site.side !== 'mine' && !site.plan) {
 			// The trucks leave as soon as the player has decided
 			game.select([site.id], false)
@@ -287,7 +304,7 @@ export function createInput(root, world, actors, game) {
 		} else if (e.code === 'KeyC') {
 			game.toggleFly()
 		} else if (!game.spectator && COMMANDS[e.code]) {
-			game.command(COMMANDS[e.code])
+			game.command(COMMANDS[e.code], e.shiftKey)
 		} else if (e.code === 'KeyV') {
 			game.command('mode')
 		} else if (e.code === 'Delete') {

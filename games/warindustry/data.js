@@ -12,7 +12,10 @@ export const RULES = {
 	closeDetect: 5, // the only way to spot a vehicle in a forest
 	revealTime: 3, // firing from a forest gives the position away
 	silentMemory: 5, // how long a silent unit keeps answering an attacker
-	wreckTime: 20,
+	wreckTime: 240, // of vehicles the enemy destroyed. Their owner can collect them
+	scrapTime: 20, // of all other wrecks
+	collectRange: 3,
+	unloadRange: 5, // from the edge of the HQ or a depot
 	engageExtra: 12, // how far beyond weapon range Attack goes after an enemy
 	defendLeash: 12, // how far Defend strays from its post
 	deliverRange: 8,
@@ -29,7 +32,8 @@ export const RULES = {
 export const VEHICLES = {
 	jeep: {
 		name: 'Jeep', cost: 50, time: 8, stock: 6, hp: 60, speed: 10, turn: 4, vision: 26, radius: 1.5,
-		weapon: {range: 14, damage: 4, reload: 0.4, aim: 6, vsArmor: 0.25, vsBuilding: 0.1}
+		weapon: {range: 14, damage: 4, reload: 0.4, aim: 6, vsArmor: 0.25, vsBuilding: 0.1},
+		scrap: 2 // so many wrecks turn it into a loaded supply truck
 	},
 	truck: {
 		name: 'Supply truck', cost: 30, time: 10, stock: 6, hp: 90, speed: 7, turn: 2.5, vision: 14, radius: 1.7,
@@ -106,6 +110,7 @@ export const AI = {
 		machines: [[90, 'extractor'], [270, 'heavy'], [480, 'aircraft']],
 		sites: [[180, 'turret'], [420, 'radio'], [600, 'turret'], [780, 'depot']],
 		centre: 0, // how many metres further it would go for the position in the centre
+		collectors: 1, // how many jeeps collect wrecks at once
 		lookouts: 7, // how many places to search for positions
 		scouts: 1, // how many jeeps do that at once
 		jeeps: 4,
@@ -126,6 +131,7 @@ export const AI = {
 		machines: [[0, 'extractor'], [150, 'extractor'], [210, 'heavy'], [360, 'aircraft'], [480, 'heavy']],
 		sites: [[60, 'turret'], [200, 'turret'], [360, 'radio'], [420, 'depot'], [600, 'turret']],
 		centre: 60,
+		collectors: 1,
 		lookouts: 9,
 		scouts: 2,
 		jeeps: 4,
@@ -146,6 +152,7 @@ export const AI = {
 		machines: [[0, 'extractor'], [90, 'extractor'], [130, 'heavy'], [240, 'heavy'], [340, 'heavy'], [400, 'aircraft'], [440, 'extractor'], [660, 'extractor']],
 		sites: [[30, 'turret'], [220, 'turret'], [310, 'depot'], [360, 'radio'], [430, 'turret'], [520, 'turret']],
 		centre: 60,
+		collectors: 2,
 		lookouts: 13,
 		scouts: 2,
 		jeeps: 2,

@@ -131,8 +131,15 @@ Players control individual units or groups through commands rather than direct s
 - Artillery has a long reload time.
 
 ### Wreckage
-- Destroyed vehicles leave wreckage temporarily.
-- Wreckage eventually despawns.
+- A vehicle the enemy destroys, planes included, leaves a wreck for 4 minutes. A small bar shows its owner how much of that is left.
+- Wrecks can be seen wherever the land is explored, even out of sight. When one disappears, everyone who could see it knows at once.
+- Jeeps can be ordered to collect wrecks of their own side, never the enemy's. They drive to the chosen wreck or the nearest one, and then on to the next.
+- Two wrecks turn a jeep into a loaded supply truck. A second bar below its health shows how far it is.
+- Vehicles only collect when told to. If several jeeps are sent, only as many go as can become trucks.
+- Vehicles that destroy themselves leave a wreck for 20 seconds that nobody can collect. Neither can planes that crash into water.
+
+### Returning supplies
+- A supply truck can be sent to its own HQ or a finished vehicle depot. The truck is used up and its 100 materials are paid back, even beyond the storage limit.
 
 ### Bombers
 - The player picks an area, even inside the fog of war. The plane flies one wide loop: out in a curve, once across the area while it spreads its bombs, and back around the other side.
@@ -169,6 +176,8 @@ Each player has independent visibility.
 - Enemy vehicles inside forests are only detected at extremely close range.
 - Radar cannot reveal vehicles hidden inside forests.
 - Only very close-range detection and planes can reveal forest-hidden vehicles.
+- A player's own vehicles look darker while they are hidden. They return to normal for 3 seconds after firing, and while an enemy vehicle or plane the player has noticed reveals them.
+- A plane or vehicle that reveals them unnoticed doesn't change their look, because that would give it away.
 
 ### After the match
 - The fog is lifted for everyone, so all can see how things stood at the end. Players may look into both factories.

@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import {createState, onAction, tick} from './sim/index.js'
 import {view} from './sim/view.js'
 import {createUnit} from './sim/units.js'
+import {explode} from './sim/combat.js'
 import {armyLimit, isWorking, stockLimit} from './sim/factory.js'
 import {flightPath} from './sim/flights.js'
 import {createAI, think} from './sim/ai.js'
@@ -187,7 +188,9 @@ test('tanks beat jeeps of the same price, friendly fire does nothing', () => {
 	}
 	run(state, 40)
 	assert.ok(state.units.length && state.units.every(u => u.owner === 0))
-	assert.ok(state.wrecks.length === 0, 'wrecks are gone after a while')
+	assert.ok(state.wrecks.length, 'wrecks stay for a while')
+	run(state, RULES.wreckTime)
+	assert.equal(state.wrecks.length, 0)
 })
 
 test('silent units wait until attacked or told to fire', () => {
@@ -1126,6 +1129,162 @@ test('vehicles can blow themselves up, one after another and without harm to oth
 	assert.deepEqual([foe.hp, state.wrecks.length], [VEHICLES.truck.hp, 2])
 	assert.deepEqual([state.players[0].stats.lost, state.players[1].stats.destroyed], [{tank: 2}, 0])
 	assert.deepEqual(JSON.parse(JSON.stringify(state)), state)
+})
+
+// Something the enemy destroyed, with the land around it explored by its owner
+function wreckOf(state, type, owner, x, z) {
+	const unit = add(state, type, owner, x, z)
+	state.players[owner].known.fill(1)
+	unit.hp = 0
+	explode(state, unit, true)
+	return state.wrecks.at(-1)
+}
+
+test('jeeps turn two of their own wrecks into a supply truck', () => {
+	const state = setup()
+	const jeep = add(state, 'jeep', 0, 0, 0)
+	const enemy = wreckOf(state, 'tank', 1, 4, 0)
+	wreckOf(state, 'tank', 0, 40, 0)
+	const second = wreckOf(state, 'jeep', 0, 20, 10)
+	jeep.hp = VEHICLES.jeep.hp / 2
+	order(state, 'a', [jeep], 'move', {x: 20, z: 10})
+	run(state, 5)
+	assert.equal(jeep.scrap, 0, 'only when told to')
+	order(state, 'a', [jeep], 'collect', {target: second.id})
+	run(state, 1)
+	assert.deepEqual([jeep.scrap, jeep.type], [1, 'jeep'])
+	assert.equal(view(state, 'a').units[0].scrap, 1)
+	run(state, 6)
+	assert.deepEqual([jeep.type, jeep.cargo, jeep.scrap, jeep.hp], ['truck', VEHICLES.truck.cargo, 0, VEHICLES.truck.hp / 2])
+	assert.deepEqual(state.wrecks, [enemy])
+	assert.equal(state.units.length, 1)
+	assert.deepEqual(JSON.parse(JSON.stringify(state)), state)
+})
+
+test('only as many jeeps collect as can become trucks, and never enemy or self-destroyed wrecks', () => {
+	const state = setup()
+	const jeeps = [0, 1, 2].map(i => add(state, 'jeep', 0, 0, i * 5))
+	const collecting = () => jeeps.filter(u => u.order?.type === 'collect')
+	wreckOf(state, 'tank', 1, 30, 0)
+	const own = add(state, 'tank', 0, 30, 10)
+	act(state, 'a', {type: 'destruct', ids: [own.id]})
+	run(state, 2)
+	assert.equal(state.wrecks.length, 2)
+	order(state, 'a', jeeps, 'collect')
+	assert.equal(collecting().length, 0)
+	run(state, RULES.scrapTime)
+	assert.equal(state.wrecks.length, 1, 'a self-destroyed vehicle is gone much sooner')
+	for (let i = 0; i < 3; i++) {
+		wreckOf(state, 'jeep', 0, 40, i * 8)
+	}
+	order(state, 'a', jeeps, 'collect')
+	assert.equal(collecting().length, 1, 'three wrecks are enough for one truck')
+	wreckOf(state, 'jeep', 0, 40, 30)
+	order(state, 'a', jeeps, 'collect')
+	assert.equal(collecting().length, 2)
+	assert.equal(new Set(collecting().map(u => u.order.wreck)).size, 2)
+	run(state, 20)
+	assert.deepEqual(jeeps.map(u => u.type).sort(), ['jeep', 'truck', 'truck'])
+})
+
+test('wrecks can be seen on explored land and vanish at once', () => {
+	const state = setup()
+	const wreck = wreckOf(state, 'tank', 0, 0, 0)
+	const seen = id => view(state, id).wrecks
+	assert.equal(seen('a')[0].left, 1)
+	assert.equal(seen('b').length, 0, 'not on land they never saw')
+	state.players[1].known.fill(1)
+	assert.equal(seen('b').length, 1)
+	assert.equal(seen('b')[0].left, undefined, 'only the owner knows how long it lasts')
+	run(state, RULES.wreckTime / 2)
+	assert.ok(Math.abs(seen('a')[0].left - 0.5) < 0.02)
+	run(state, RULES.wreckTime / 2 + 1)
+	assert.deepEqual([wreck.left <= 0, seen('a'), seen('b')], [true, [], []])
+	state.players[0].known.fill(0)
+	const jeep = add(state, 'jeep', 0, -100, 0)
+	wreckOf(state, 'tank', 0, 100, 0)
+	state.players[0].known.fill(0)
+	order(state, 'a', [jeep], 'collect')
+	assert.equal(jeep.order, null, 'nobody is sent to a wreck they cannot know about')
+})
+
+test('trucks bring their supplies back, even into a full storage', () => {
+	const state = setup()
+	const me = state.players[0]
+	const [hq] = state.hqs
+	me.materials = 500
+	const truck = add(state, 'truck', 0, hq.x + 40, 20)
+	const jeep = add(state, 'jeep', 0, hq.x + 40, 0)
+	order(state, 'a', [truck, jeep], 'unload')
+	assert.equal(jeep.order, null)
+	run(state, 12)
+	assert.deepEqual([state.units, me.materials], [[jeep], 500 + VEHICLES.truck.cargo])
+	// The nearest place, unless another one was chosen
+	const site = state.sites.find(s => s.centre)
+	Object.assign(site, {owner: 0, kind: 'depot', status: 'active', hp: STRUCTURES.depot.hp})
+	const [near, far] = [0, 1].map(i => add(state, 'truck', 0, site.x + 20, site.z + i * 8))
+	order(state, 'a', [near], 'unload')
+	order(state, 'a', [far], 'unload', {target: hq.id})
+	assert.deepEqual([near.order.x, far.order.x], [site.x, hq.x])
+	run(state, 6)
+	assert.ok(!state.units.includes(near) && state.units.includes(far))
+	assert.equal(me.materials, 500 + 2 * VEHICLES.truck.cargo)
+	// A lost depot sends them on to the next place
+	order(state, 'a', [far], 'unload', {target: site.id})
+	Object.assign(site, {owner: null, kind: null, status: 'empty'})
+	run(state, 1)
+	assert.equal(far.order.x, hq.x)
+})
+
+test('a jeep can be told ahead what to do as a truck', () => {
+	const state = setup()
+	const [hq] = state.hqs
+	const jeep = add(state, 'jeep', 0, hq.x + 40, 0)
+	wreckOf(state, 'tank', 0, hq.x + 50, 0)
+	wreckOf(state, 'tank', 0, hq.x + 50, 10)
+	order(state, 'a', [jeep], 'collect')
+	order(state, 'a', [jeep], 'unload', {queue: true})
+	const before = state.players[0].materials
+	run(state, 20)
+	assert.equal(state.units.length, 0)
+	assert.ok(state.players[0].materials >= before + VEHICLES.truck.cargo)
+})
+
+test('vehicles in a forest look hidden until something their owner knows of sees them', () => {
+	const state = setup()
+	const tank = add(state, 'tank', 0, 0, 0)
+	const look = () => {
+		updateVision(state)
+		return view(state, 'a').units.find(u => u.id === tank.id).hidden
+	}
+	assert.equal(look(), false, 'open field')
+	for (let x = -8; x <= 8; x++) {
+		for (let z = -40; z <= 8; z++) {
+			state.terrain[cellAt(x, z)] = FOREST
+		}
+	}
+	assert.equal(look(), true)
+	// Firing gives it away for a moment
+	tank.reveal = RULES.revealTime
+	assert.equal(look(), false)
+	run(state, RULES.revealTime + 0.2)
+	assert.equal(look(), true)
+	// An enemy next to it, then one in the same forest that only the enemy knows about
+	const jeep = add(state, 'jeep', 1, 0, VEHICLES.tank.radius + RULES.closeDetect - 0.8)
+	assert.deepEqual([look(), tank.seen[1]], [false, true])
+	assert.equal(view(state, 'b').units.find(u => u.id === tank.id).hidden, undefined, 'the enemy learns nothing')
+	state.units.splice(state.units.indexOf(jeep), 1)
+	assert.equal(look(), true)
+	// A recon plane counts once its owner's enemy has seen it
+	const plane = {id: 'p', type: 'recon', owner: 1, x: 60, z: 0, rot: 0, tx: 30, tz: 0, fall: null, phase: 'over', spotted: false}
+	state.flights.push(plane)
+	assert.deepEqual([look(), tank.seen[1]], [true, true], 'an unseen plane is not given away')
+	plane.x = 15
+	assert.equal(look(), false)
+	plane.x = 60
+	assert.equal(look(), false, 'still known while it circles')
+	state.flights = []
+	assert.equal(look(), true)
 })
 
 test('machines only count as working while they do something', () => {

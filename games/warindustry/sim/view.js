@@ -3,8 +3,9 @@
 import {RULES} from '../data.js'
 import {armyLimit, capacity, income} from './factory.js'
 import {height} from './flights.js'
+import {cellAt} from './grid.js'
 import {countRows, packRows, pickRoads, pickRows} from './land.js'
-import {planeSight, seesGround, viewers} from './vision.js'
+import {planeSight, seemsHidden, seesGround, viewers} from './vision.js'
 
 // How many views each person got per match, and how much land they knew in the last one. Not part of the match itself, so it's kept outside the state.
 // Counting views instead of using the clock means uneven browser timers can't skip the same rows forever
@@ -33,10 +34,11 @@ const short = n => Math.round(n * 100) / 100
 
 const orderView = ({type, x, z}) => ({type, x: short(x), z: short(z)})
 
-function unitView(unit, mine) {
+// foes: what the other side sees with, for those who may know the details
+function unitView(state, unit, foes) {
 	const {id, type, owner} = unit
 	const seen = {id, type, owner, x: short(unit.x), z: short(unit.z), rot: short(unit.rot), aim: short(unit.aim), hp: Math.ceil(unit.hp)}
-	return mine ? {...seen, silent: unit.silent, cargo: unit.cargo, repairing: unit.repairing, order: unit.order && orderView(unit.order), queue: unit.queue.map(orderView)} : seen
+	return foes ? {...seen, hidden: seemsHidden(state, foes, unit), silent: unit.silent, cargo: unit.cargo, scrap: unit.scrap, repairing: unit.repairing, order: unit.order && orderView(unit.order), queue: unit.queue.map(orderView)} : seen
 }
 
 function siteView(state, site, player, reveal) {
@@ -83,21 +85,24 @@ const flightView = (f, full) => ({
 	id: f.id, type: f.type, owner: f.owner, x: short(f.x), z: short(f.z), y: short(height(f)), rot: short(f.rot), falling: f.fall !== null,
 	...(full ? {tx: f.tx, tz: f.tz, sight: planeSight(f)} : {})
 })
-const wreckView = ({id, type, x, z, rot}) => ({id, type, x: short(x), z: short(z), rot: short(rot)})
+// full: for those who may know what can still be collected, and how long
+const wreckView = ({id, type, owner, x, z, rot, loot, left}, full) =>
+	({id, type, owner, x: short(x), z: short(z), rot: short(rot), ...(full && loot ? {left: short(left / RULES.wreckTime)} : {})})
 
 // Both sides at once: both armies and factories, and all land that either player has seen.
 // Sites are described from the first player's side, so mine and enemy tell the two apart
 function spectatorView(state, shared, person) {
 	const [a, b] = state.players
+	const eyes = [viewers(state, 0), viewers(state, 1)]
 	const known = state.terrain.map((type, i) => state.winner !== null || a.known[i] || b.known[i] ? type + 1 : 0)
 	return {
 		...shared,
 		hqs: state.hqs.map(h => ({id: h.id, owner: h.owner, x: h.x, z: h.z, seen: true, hp: Math.max(0, Math.ceil(h.hp))})),
-		units: state.units.map(u => unitView(u, true)),
+		units: state.units.map(u => unitView(state, u, eyes[1 - u.owner])),
 		sites: state.sites.filter(s => s.found[0] || s.found[1]).map(s => siteView(state, s, 0, true)),
 		shells: state.shells.map(s => ({...shellView(s), mine: s.owner === 0})),
 		flights: state.flights.map(f => flightView(f, true)),
-		wrecks: state.wrecks.map(wreckView),
+		wrecks: state.wrecks.map(w => wreckView(w, true)),
 		...landView(state, known, person),
 		events: state.audience.events,
 		factories: [factoryView(state, 0), factoryView(state, 1)]
@@ -118,15 +123,17 @@ export function view(state, playerId) {
 		return spectatorView(state, shared, person)
 	}
 	const eyes = viewers(state, player)
+	const foes = viewers(state, 1 - player)
 	const visible = (x, z) => over || seesGround(eyes, x, z)
 	return {
 		...shared,
 		hqs: state.hqs.map(h => ({id: h.id, owner: h.owner, x: h.x, z: h.z, seen: over || h.seen[player], hp: over || h.seen[player] ? Math.max(0, Math.ceil(h.hp)) : null})),
-		units: state.units.filter(u => over || u.seen[player]).map(u => unitView(u, over || u.owner === player)),
+		units: state.units.filter(u => over || u.seen[player]).map(u => unitView(state, u, u.owner === player ? foes : over ? eyes : null)),
 		sites: state.sites.filter(s => over || s.found[player]).map(s => siteView(state, s, player, over)),
 		shells: state.shells.map(s => ({...shellView(s), mine: s.owner === player})).filter(s => s.mine || visible(s.x, s.z)),
 		flights: state.flights.filter(f => f.owner === player || visible(f.x, f.z)).map(f => flightView(f, f.owner === player)),
-		wrecks: state.wrecks.filter(w => visible(w.x, w.z)).map(wreckView),
+		// Known wherever the land is explored, even with nobody there to look
+		wrecks: state.wrecks.filter(w => over || state.players[player].known[cellAt(w.x, w.z)]).map(w => wreckView(w, over || w.owner === player)),
 		...landView(state, over ? state.terrain.map(type => type + 1) : state.players[player].known, person),
 		events: state.players[player].events,
 		me: factoryView(state, player),

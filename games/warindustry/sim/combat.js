@@ -3,6 +3,7 @@ import {RULES, VEHICLES, HQ, STRUCTURES} from '../data.js'
 import {FIELD, FOREST, angleTo, cellAt, clamp, eachCellNear} from './grid.js'
 import {remember, seesGround, viewers} from './vision.js'
 import {SPECTATORS, tell, warn} from './events.js'
+import {leaveWreck} from './salvage.js'
 
 export const count = (tally, key) => tally[key] = (tally[key] ?? 0) + 1
 export const makeId = () => Math.random().toString(36).slice(2, 9)
@@ -54,19 +55,19 @@ function blast(state, target) {
 	}
 }
 
-// Leaves a wreck behind. Also used by vehicles that blow themselves up
-export function explode(state, unit) {
+// Also used by vehicles that blow themselves up. Those leave nothing worth collecting
+export function explode(state, unit, byEnemy = false) {
 	blast(state, unit)
 	count(state.players[unit.owner].stats.lost, unit.type)
 	state.units.splice(state.units.indexOf(unit), 1)
-	state.wrecks.push({id: makeId(), type: unit.type, x: unit.x, z: unit.z, rot: unit.rot, left: RULES.wreckTime})
+	leaveWreck(state, unit, byEnemy)
 }
 
 function destroy(state, target, by) {
 	const {stats} = state.players[by]
 	if (target.type) {
 		stats.destroyed++
-		explode(state, target)
+		explode(state, target, true)
 		tell(state, target.owner, {type: 'text', tone: 'bad', text: `${VEHICLES[target.type].name} lost`, x: target.x, z: target.z})
 		return
 	}

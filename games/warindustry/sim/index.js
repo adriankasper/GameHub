@@ -10,6 +10,7 @@ import {launch, stepFlights} from './flights.js'
 import {createUnit, formation, giveOrder, selfDestruct, stepUnits} from './units.js'
 import {createSite, plannedKind, stepBuildings, stepRepairs} from './sites.js'
 import {tell} from './events.js'
+import {assignWrecks, stepWrecks, unloadOrder} from './salvage.js'
 import {createAI, think} from './ai.js'
 import {armyLimit, cancel, createFactory, demolish, enqueue, isInUse, loadPrice, place, rally, repeat, stepFactory, toggle} from './factory.js'
 
@@ -113,10 +114,7 @@ function step(state, dt) {
 	stepRepairs(state, dt)
 	stepShells(state, dt)
 	stepFlights(state, dt)
-	for (const wreck of state.wrecks) {
-		wreck.left -= dt
-	}
-	state.wrecks = state.wrecks.filter(w => w.left > 0)
+	stepWrecks(state, dt)
 	updateVision(state)
 	if (state.ai) {
 		think(state, 1, state.ai, action => ACTIONS[action.type](state, 1, action))
@@ -138,8 +136,16 @@ const ACTIONS = {
 		} else if (order === 'supply') {
 			const place = supplyGoal(state, player, site)
 			if (place) {
-				units.filter(u => u.cargo).forEach(u => giveOrder(u, {type: 'supply', site, x: place.x, z: place.z}, queue))
+				units.filter(u => carries(u, queue)).forEach(u => giveOrder(u, {type: 'supply', site, x: place.x, z: place.z}, queue))
 			}
+		} else if (order === 'collect') {
+			const jobs = assignWrecks(state, player, units, target)
+			jobs.forEach(j => giveOrder(j.unit, j.order, queue))
+			if (!jobs.length) {
+				tell(state, player, {type: 'text', tone: 'bad', text: 'None of your destroyed vehicles are left to collect'})
+			}
+		} else if (order === 'unload') {
+			units.filter(u => carries(u, queue)).forEach(u => giveOrder(u, unloadOrder(state, u, target), queue))
 		} else if (['move', 'attack', 'defend', 'retreat', 'bombard'].includes(order) && isPoint(x, z)) {
 			const able = order === 'bombard' ? units.filter(u => VEHICLES[u.type].weapon?.shell) : units
 			const spots = formation(order === 'bombard' ? 1 : able.length)
@@ -223,6 +229,9 @@ function supplyGoal(state, player, id) {
 	}
 	return site
 }
+
+// A jeep that is told to collect wrecks can already be told what to do as a truck
+const carries = (unit, later) => unit.cargo || later && [unit.order, ...unit.queue].some(o => o?.type === 'collect')
 
 const own = (state, player, ids) => Array.isArray(ids) ? state.units.filter(u => u.owner === player && ids.includes(u.id)) : []
 const isPoint = (x, z) => Number.isFinite(x) && Number.isFinite(z)

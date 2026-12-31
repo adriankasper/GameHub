@@ -5,15 +5,19 @@ import {footprint, isWorking} from '../sim/factory.js'
 import {fullHealth} from '../sim/sites.js'
 import {THREE, factoryToWorld} from './scene.js'
 import {createSmoke} from './smoke.js'
-import {ENEMY, LAMPS, MINE, assembly, machineModel, model, tint} from './models.js'
+import {ENEMY, LAMPS, MINE, assembly, machineModel, model, shade, tint, wreckModel} from './models.js'
 
-const ORDER_COLOURS = {move: 0x7ee08a, attack: 0xff6b5e, focus: 0xff6b5e, bombard: 0xffa53d, defend: 0x6bb6ff, retreat: 0xf5e36b, supply: 0xd9b36b, rally: 0x9fe6ff}
+const ORDER_COLOURS = {move: 0x7ee08a, attack: 0xff6b5e, focus: 0xff6b5e, bombard: 0xffa53d, defend: 0x6bb6ff, retreat: 0xf5e36b, supply: 0xd9b36b, collect: 0xd9b36b, unload: 0xd9b36b, rally: 0x9fe6ff}
 // With more vehicles selected, only the artillery still shows its range
 const MOST_RANGES = 4
 const REPAIR = 0x6fdc7c
 const BUILDING = 0xf2c230
+// Everything about wrecks and what they are collected for, like the supply orders
+const SALVAGE = 0xd9b36b
 // The middle position earns more, so it stands out while it's free
 const CENTRE = 0xffd94a
+// Steps between light and shadow, so vehicles fade when they drive into a forest
+const SHADES = 8
 const SIZES = {hq: HQ.radius + 1, site: 4}
 
 export function createActors({scene, camera}, side) {
@@ -119,8 +123,8 @@ export function createActors({scene, camera}, side) {
 	scene.add(area)
 
 	// Bars and rings are drawn over trees, so units in a forest can still be found by their owner
-	// two: a second bar under the first, for construction
-	function addMarks(actor, size, mine, two) {
+	// two: a second bar under the first, in this colour. small: for wrecks
+	function addMarks(actor, size, mine, two, small) {
 		const ring = new THREE.Mesh(new THREE.RingGeometry(size, size + 0.3, 32), paint(mine ? 0xffffff : 0xff6b5e))
 		ring.rotation.x = -Math.PI / 2
 		ring.position.y = 0.15
@@ -129,32 +133,35 @@ export function createActors({scene, camera}, side) {
 		const bar = new THREE.Group()
 		bar.position.y = actor.height
 		bar.quaternion.copy(camera.quaternion)
-		const width = Math.max(2.6, size * 1.1)
+		const width = small ? 1.8 : Math.max(2.6, size * 1.1)
+		const thick = small ? 0.6 : 1
 		const addBar = (colour, y) => {
 			const back = new THREE.Mesh(barShape, paint(0x101410, 0.8))
 			const fill = new THREE.Mesh(barShape, paint(colour))
-			back.scale.set(width + 0.2, 0.6, 1)
-			fill.scale.set(width, 0.36, 1)
+			back.scale.set(width + 0.2 * thick, 0.6 * thick, 1)
+			fill.scale.set(width, 0.36 * thick, 1)
 			back.position.y = fill.position.y = y
 			back.renderOrder = 7
 			fill.renderOrder = 8
-			bar.add(back, fill)
+			const both = new THREE.Group()
+			both.add(back, fill)
+			bar.add(both)
 			return fill
 		}
-		const fill = addBar(mine ? 0x6fdc7c : 0xff6b5e, 0)
-		const second = two ? addBar(BUILDING, -0.75) : null
+		const fill = addBar(small ? SALVAGE : mine ? 0x6fdc7c : 0xff6b5e, 0)
+		const second = two ? addBar(two, -0.75) : null
 		actor.root.add(ring, bar)
 		Object.assign(actor, {ring, bar, fill, second, width})
 	}
 
-	function addActor(key, look, {mine, size, height, two, marks = true}) {
-		const {group, turret} = model(look, mine)
+	function addActor(key, look, {mine, size, height, two, small, marks = true, build = () => model(look, mine)}) {
+		const {group, turret} = build()
 		const root = new THREE.Group()
 		root.add(group)
 		scene.add(root)
 		const actor = {root, body: group, turret, look, height: height ?? 3.4, fresh: true, goal: {x: 0, z: 0, y: 0, rot: 0, aim: 0}}
 		if (marks) {
-			addMarks(actor, size, mine, two)
+			addMarks(actor, size, mine, two, small)
 		}
 		actors.set(key, actor)
 		return actor
@@ -165,9 +172,8 @@ export function createActors({scene, camera}, side) {
 		scene.remove(actor.root)
 		// Shared shapes stay, marks belong to one actor
 		actor.ring?.geometry.dispose()
-		for (const m of [actor.ring, ...actor.bar?.children ?? []]) {
-			m?.material.dispose()
-		}
+		actor.ring?.material.dispose()
+		actor.bar?.traverse(o => o.material?.dispose())
 		dropLine(actor)
 		actors.delete(key)
 	}
@@ -242,9 +248,15 @@ export function createActors({scene, camera}, side) {
 		for (const u of view.units) {
 			const def = VEHICLES[u.type]
 			const mine = u.owner === home
-			const actor = ensure(u.id, u.type, {mine, size: def.radius + 0.4}, alive)
+			const actor = ensure(u.id, u.type, {mine, size: def.radius + 0.4, two: def.scrap && SALVAGE}, alive)
 			Object.assign(actor.goal, {x: u.x, z: u.z, rot: u.rot, aim: u.aim})
-			setBar(actor, u.hp / def.hp, selection.has(u.id))
+			// How far a jeep is from becoming a truck
+			const collecting = u.scrap > 0 || u.order?.type === 'collect'
+			setBar(actor, u.hp / def.hp, selection.has(u.id) || collecting)
+			if (actor.second) {
+				actor.second.parent.visible = collecting
+				fillBar(actor, actor.second, (u.scrap ?? 0) / def.scrap)
+			}
 			actor.ring.visible = selection.has(u.id) || !!u.silent
 			// Silent units keep a purple ring, so it's clear why they don't shoot
 			actor.ring.material.color.set(u.silent ? 0xc58bff : mine ? 0xffffff : 0xff6b5e)
@@ -252,6 +264,7 @@ export function createActors({scene, camera}, side) {
 			showOrder(actor, u, selection.has(u.id))
 			showRanges(actor, selection.has(u.id) && (few || u.type === 'artillery') ? weaponRings(def.weapon, mine ? 0xffffff : 0xff6b5e) : [])
 			actor.repairing = mine && u.repairing
+			actor.hidden = !!u.hidden
 		}
 		for (const h of view.hqs) {
 			const mine = h.owner === home
@@ -277,7 +290,7 @@ export function createActors({scene, camera}, side) {
 			const mine = s.side === 'mine'
 			// How far the enemy is with building isn't known
 			const progress = look === 'works' ? s.progress : undefined
-			const actor = ensure(s.id, look, {mine, size: SIZES.site, height: 6, two: progress !== undefined}, alive)
+			const actor = ensure(s.id, look, {mine, size: SIZES.site, height: 6, two: progress !== undefined && BUILDING}, alive)
 			Object.assign(actor.goal, {x: s.x, z: s.z, rot: 0, aim: s.aim ?? 0})
 			setBar(actor, s.kind ? s.hp / fullHealth(s) : 1, look === 'works')
 			if (actor.second) {
@@ -312,11 +325,14 @@ export function createActors({scene, camera}, side) {
 		}
 		for (const w of view.wrecks) {
 			const key = `w${w.id}`
-			const isNew = !actors.has(key)
-			const actor = ensure(key, w.type, {mine: true, marks: false}, alive)
-			if (isNew) {
-				tint(actor.body, wreckPaint)
-				actor.body.rotation.z = 0.12
+			const useful = w.left !== undefined
+			const actor = ensure(key, w.type, {mine: true, marks: useful, size: VEHICLES[w.type].radius ?? 3, height: 2.6, small: true, build: () => wreckModel(w.type, wreckPaint)}, alive)
+			actor.body.rotation.z = 0.12
+			if (useful) {
+				actor.ring.visible = true
+				actor.ring.material.color.set(SALVAGE)
+				actor.ring.material.opacity = 0.6
+				setBar(actor, w.left, true)
 			}
 			Object.assign(actor.goal, {x: w.x, z: w.z, rot: w.rot, y: -0.15})
 		}
@@ -454,6 +470,17 @@ export function createActors({scene, camera}, side) {
 		}
 	}
 
+	// Vehicles in cover are darker, as long as their owner may think that nobody sees them
+	function showShade(actor, most) {
+		const before = actor.dark ?? 0
+		actor.dark = before + clamp((actor.hidden ? 1 : 0) - before, -most, most)
+		const level = Math.round(actor.dark * SHADES) / SHADES
+		if (level !== (actor.level ?? 0)) {
+			actor.level = level
+			shade(actor.body, level)
+		}
+	}
+
 	function showRepair(actor) {
 		const mark = new THREE.Mesh(cross, paint(0xc9ffd2))
 		mark.quaternion.copy(camera.quaternion)
@@ -528,6 +555,9 @@ export function createActors({scene, camera}, side) {
 				}
 				const {root, body, turret, goal} = actor
 				const step = actor.fresh ? 1 : k
+				if (actor.hidden !== undefined) {
+					showShade(actor, actor.fresh ? 1 : dt * 3)
+				}
 				actor.fresh = false
 				root.position.x += (goal.x - root.position.x) * step
 				root.position.z += (goal.z - root.position.z) * step

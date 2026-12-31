@@ -9,7 +9,8 @@ const LOOPS = {
 	nature: {file: 'AmbientNature', volume: 12},
 	car: {file: 'CarEngineLoop', volume: 0.3, near: 35, far: 100},
 	tank: {file: 'TankEngineLoop', volume: 0.35, near: 35, far: 100},
-	plane: {file: 'PlaneEngineLoop', volume: 0.35, near: 40, far: 180},
+	// Planes are rare and loud, so they can be heard with the camera far away
+	plane: {file: 'PlaneEngineLoop', volume: 0.35, near: 120, far: 600},
 	factory: {file: 'FactoryMachineLoop', volume: 0.22, near: 50, far: 130}
 }
 // Combat never gets quieter than this share, wherever the camera is, so players notice it
