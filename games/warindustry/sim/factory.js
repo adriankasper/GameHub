@@ -39,8 +39,14 @@ export function fits(machines, machine) {
 	})
 }
 
-export const capacity = me =>
-	me.machines.reduce((sum, m) => sum + (m.built >= 1 ? MACHINES[m.type].storage ?? 0 : 0), FACTORY.storage)
+const extra = (me, key) => me.machines.reduce((sum, m) => sum + (m.built >= 1 ? MACHINES[m.type][key] ?? 0 : 0), 0)
+export const capacity = me => FACTORY.storage + extra(me, 'storage')
+// How many vehicles can be on the battlefield, and how many of a kind can wait to be deployed
+export const armyLimit = me => RULES.unitCap + extra(me, 'army')
+export const stockLimit = (me, type) => VEHICLES[type].stock + extra(me, 'stock')
+export const isLimited = (me, type) => me.machines.filter(m => m.type === type).length >= (MACHINES[type].most ?? Infinity)
+// Otherwise a motor pool could be sold again as soon as its slots are filled
+export const isInUse = (me, machine, army) => machine.built >= 1 && !!MACHINES[machine.type].army && army > armyLimit(me) - MACHINES[machine.type].army
 
 // Free machines don't make the next one more expensive
 export function price(me, type) {
@@ -54,7 +60,7 @@ export const loadPrice = (me, type) => me.noCost ? 0 : VEHICLES[type].cargo ?? 0
 
 export function place(me, type, x, y, turned) {
 	const machine = {...created(type, x, y, turned), cost: price(me, type)}
-	if (me.materials < machine.cost || !fits(me.machines, machine)) {
+	if (me.materials < machine.cost || isLimited(me, type) || !fits(me.machines, machine)) {
 		return
 	}
 	me.materials -= machine.cost
@@ -137,7 +143,7 @@ export function cancel(me, id, item) {
 
 // Those being made count as well, or two factories would go over the limit together
 const hasRoom = (me, type) =>
-	me.ready.filter(r => r.type === type).length + me.machines.filter(m => m.paid && m.queue[0].type === type).length < VEHICLES[type].stock
+	me.ready.filter(r => r.type === type).length + me.machines.filter(m => m.paid && m.queue[0].type === type).length < stockLimit(me, type)
 
 // Skips what there is no room for, so a full stock of jeeps doesn't hold up the trucks behind them
 function chooseNext(me, m) {

@@ -87,6 +87,8 @@ Players control individual units or groups through commands rather than direct s
 - **Attack:** Move toward a designated location and engage enemies along the way.
 - **Defend:** Hold a designated location and automatically engage enemies.
 - **Retreat:** Withdraw toward a designated safe location.
+- **Order queue:** With Shift held, an order is added behind the ones a unit already has, up to 10. Units follow them one after another, and a line on the map shows the whole way. A normal order replaces them all.
+- With more orders waiting, a defended place is left once it's clear, and artillery moves on after four shots.
 - **Self-destruct:** The selected vehicles blow themselves up, one after another. It makes room when the army is full, has to be confirmed, harms nobody else and pays nothing back.
 
 ### Combat behaviour
@@ -137,7 +139,8 @@ Players control individual units or groups through commands rather than direct s
 - The area is revealed from the first bomb until a moment after the last, forests included, to show what was hit.
 - Several hits are needed to destroy a tank, so a tight group suffers far more than a single tank.
 - The flight takes time: moving tanks are only hit by aiming ahead of them, and spreading out is the best defence.
-- Turrets shoot bombers down. The pilot flies in from the side with fewer turrets that the player can see at the start.
+- Turrets and the HQ shoot bombers down.
+- The half of the map the target is in decides the way: for a target in the lower half the plane flies out below and returns through the middle, for one in the upper half the other way round. While choosing a target, the whole path is shown.
 - Bombs do very little damage to the HQ and to forward positions, and don't clear forests. That stays the artillery's job.
 
 ### Repairs
@@ -154,7 +157,8 @@ Each player has independent visibility.
 - Enemy factories, vehicles and defensive structures are hidden unless discovered.
 - Enemy HQ location is always faintly visible as a landmark.
 - Previously explored terrain remains visible.
-- Enemy units and buildings disappear from view when they are no longer within current vision.
+- Enemy units disappear from view when they are no longer within current vision.
+- Forward positions out of sight stay the way the player last saw them, until they are seen again. Only the loss of an own position is known at once.
 - Units provide vision around themselves.
 - Radar towers provide additional vision.
 - Recon planes temporarily reveal a designated area.
@@ -205,6 +209,11 @@ Different factories produce different types of vehicles.
 **Aircraft factory**
 - Produces recon planes and bombers.
 
+**Motor pool**
+- Makes nothing, but allows 10 more vehicles on the battlefield and 2 more of each kind waiting to be deployed.
+- Costs 200, and each further one 100 more. A player can have four. Needs no power.
+- Can't be demolished while its army slots are in use.
+
 ### Production rules
 - Vehicles are produced inside the factory.
 - Production speed depends on the number and type of machines.
@@ -212,8 +221,8 @@ Different factories produce different types of vehicles.
 - Completed vehicles enter a deployment queue.
 - Players choose which deployment point to send completed vehicles from.
 - Vehicles can be deployed from the main base or constructed vehicle depots.
-- Up to 40 vehicles per player can be on the battlefield. Those waiting to be deployed don't count towards that.
-- Of each kind only a few can wait to be deployed: 6 jeeps, 6 supply trucks, 6 tanks, 4 artillery, 3 recon planes and 3 bombers.
+- Up to 40 vehicles per player can be on the battlefield, and 10 more with every motor pool. Those waiting to be deployed don't count towards that.
+- Of each kind only a few can wait to be deployed: 6 jeeps, 6 supply trucks, 6 tanks, 4 artillery, 3 recon planes and 3 bombers. Every motor pool adds 2 of each.
 - A factory skips vehicles that are fully stocked and makes the next one in its queue. It only pauses when everything in the queue is fully stocked.
 
 ### Factory balance
@@ -238,7 +247,7 @@ Supply trucks transport resources from the main factory to forward positions.
 
 Forward positions are predefined locations on the battlefield.
 
-- They start neutral and undiscovered.
+- They start neutral and undiscovered. An empty one is an abandoned defence with sandbags and crates.
 - A player must discover a position before sending a supply truck to it.
 - Players can construct infrastructure at these locations by delivering resources.
 - Supplies can only be sent once the player has chosen what to build there. After a position is lost, that has to be chosen again.
@@ -307,6 +316,7 @@ Terrain placement should produce meaningful strategic choices rather than random
 Each player has an HQ located in their base area.
 
 - HQ has health and can be attacked by enemy vehicles.
+- It shoots at enemies nearby, and brings down planes the way turrets do.
 - Destroying the enemy HQ wins the match.
 - The factory is completely separate from the HQ.
 - Troops can never attack the factory.

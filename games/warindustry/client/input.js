@@ -2,6 +2,7 @@
 import {VEHICLES} from '../data.js'
 import {DEPTH, WIDTH} from '../sim/grid.js'
 import {canRally, fits, footprint} from '../sim/factory.js'
+import {flightPath} from '../sim/flights.js'
 import {worldToFactory} from './scene.js'
 
 const PAN = {KeyW: [0, -1], ArrowUp: [0, -1], KeyS: [0, 1], ArrowDown: [0, 1], KeyA: [-1, 0], ArrowLeft: [-1, 0], KeyD: [1, 0], ArrowRight: [1, 0]}
@@ -58,13 +59,14 @@ export function createInput(root, world, actors, game) {
 		nearest([...game.view.sites.filter(s => s.side === 'enemy'), ...game.view.hqs.filter(h => h.owner !== game.view.side && h.seen)], x, y, scale() * 5, 2)
 	const siteAt = (x, y) => nearest(game.view.sites, x, y, Math.max(16, scale() * 4))
 
-	function order(name, x, y) {
+	// queue: do it after what they were told before
+	function order(name, x, y, queue) {
 		const at = world.pick(x, y)
 		const units = selected()
 		if (!at || !units.length || !playing()) {
 			return
 		}
-		game.act({type: 'order', ids: units.map(u => u.id), order: name, ...at})
+		game.act({type: 'order', ids: units.map(u => u.id), order: name, queue, ...at})
 		actors.ping(at.x, at.z, name)
 	}
 
@@ -85,7 +87,7 @@ export function createInput(root, world, actors, game) {
 	}
 
 	// Right click does what makes sense for the thing under the cursor
-	function smartOrder(x, y) {
+	function smartOrder(x, y, queue) {
 		const units = selected()
 		const machines = ownMachines().filter(m => game.selection.has(m.id))
 		if (machines.length) {
@@ -98,7 +100,8 @@ export function createInput(root, world, actors, game) {
 		const ids = units.map(u => u.id)
 		const enemy = enemyAt(x, y)
 		if (enemy) {
-			game.act({type: 'order', ids, order: 'focus', target: enemy.id})
+			// A building that is only remembered may be gone, so they go and look
+			game.act({type: 'order', ids, queue, ...(enemy.seen === false ? {order: 'attack', x: enemy.x, z: enemy.z} : {order: 'focus', target: enemy.id})})
 			actors.ping(enemy.x, enemy.z, 'focus')
 			return
 		}
@@ -107,12 +110,12 @@ export function createInput(root, world, actors, game) {
 		if (site && trucks.length && site.side !== 'mine' && !site.plan) {
 			// The trucks leave as soon as the player has decided
 			game.select([site.id], false)
-			game.waiting = {site: site.id, ids: trucks.map(u => u.id)}
+			game.waiting = {site: site.id, ids: trucks.map(u => u.id), queue}
 			game.toast('Choose what to build there first', 'bad')
 			return
 		}
 		if (site && trucks.length) {
-			game.act({type: 'order', ids: trucks.map(u => u.id), order: 'supply', site: site.id})
+			game.act({type: 'order', ids: trucks.map(u => u.id), order: 'supply', site: site.id, queue})
 			actors.ping(site.x, site.z, 'supply')
 			if (trucks.length === units.length) {
 				return
@@ -120,7 +123,7 @@ export function createInput(root, world, actors, game) {
 		}
 		const at = world.pick(x, y)
 		if (at) {
-			game.act({type: 'order', ids: units.filter(u => !site || !u.cargo).map(u => u.id), order: 'move', ...at})
+			game.act({type: 'order', ids: units.filter(u => !site || !u.cargo).map(u => u.id), order: 'move', queue, ...at})
 			actors.ping(at.x, at.z, 'move')
 		}
 	}
@@ -163,9 +166,9 @@ export function createInput(root, world, actors, game) {
 		if (tool.type === 'order') {
 			const site = tool.order === 'supply' && siteAt(x, y)
 			if (site) {
-				game.act({type: 'order', ids: selected().map(u => u.id), order: 'supply', site: site.id})
+				game.act({type: 'order', ids: selected().map(u => u.id), order: 'supply', site: site.id, queue: keep})
 			} else if (tool.order !== 'supply') {
-				order(tool.order, x, y)
+				order(tool.order, x, y, keep)
 			}
 		} else if (tool.type === 'rally') {
 			setRally(ownMachines().filter(m => keep || m.id === tool.machine), x, y)
@@ -211,7 +214,7 @@ export function createInput(root, world, actors, game) {
 			if (game.tool) {
 				game.setTool(null)
 			} else {
-				smartOrder(e.clientX, e.clientY)
+				smartOrder(e.clientX, e.clientY, e.shiftKey)
 			}
 		} else if (game.tool) {
 			useTool(e.clientX, e.clientY, e.shiftKey)
@@ -349,7 +352,9 @@ export function createInput(root, world, actors, game) {
 			const machine = game.tool?.type === 'place' ? ghostMachine() : null
 			actors.showGhost(machine, machine && fits(game.view.me.machines, machine))
 			const {vision, radius} = game.tool?.type === 'flight' ? VEHICLES[game.tool.vehicle].flight : {}
-			actors.showArea(vision || radius ? world.pick(mouse.x, mouse.y) : null, vision ?? radius)
+			const at = vision || radius ? world.pick(mouse.x, mouse.y) : null
+			actors.showArea(at, vision ?? radius)
+			actors.showRoute(at && flightPath(game.tool.vehicle, game.view.side, game.view.hqs[game.view.side], at))
 			canvas.style.cursor = game.tool ? 'crosshair' : ''
 		},
 		destroy() {

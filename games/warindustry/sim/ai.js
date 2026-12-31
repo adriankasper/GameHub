@@ -1,10 +1,10 @@
 // The computer opponent for a lone player. It sends the same actions as a person and only uses what its side has seen.
 // What makes the difficulties different is in data.js
-import {AI, FACTORY, HQ, HQ_X, MACHINES, STRUCTURES, VEHICLES} from '../data.js'
+import {AI, FACTORY, HQ, HQ_X, MACHINES, RULES, STRUCTURES, VEHICLES} from '../data.js'
 import {cellAt} from './grid.js'
 import {gap} from './combat.js'
-import {bomberTime} from './flights.js'
-import {canRally, capacity, fits, price} from './factory.js'
+import {bomberTime, flightPath} from './flights.js'
+import {armyLimit, canRally, capacity, fits, isLimited, price} from './factory.js'
 
 // How near an enemy has to come before the army answers
 const HOME = 75
@@ -139,7 +139,11 @@ function manage(state, player, ai, level, enemies, danger, act) {
 	const armed = units.filter(u => VEHICLES[u.type].weapon)
 	const guard = Math.min(level.guard * state.time / 60, ai.waves ? level.guardLimit : Infinity)
 	const weak = me.machines.some(m => m.type === 'heavy' && m.built >= 1) && worth(armed) < guard
-	const machine = danger || weak ? null : wantedMachine(me, due(level.machines, state.time))
+	// Motor pools make room for more
+	const most = level.army + armyLimit(me) - RULES.unitCap
+	const crowded = armed.length >= most - 2
+	const expand = crowded && count(me.machines, m => m.type === 'pool') < level.pools && !isLimited(me, 'pool') && findSpot(me, 'pool')
+	const machine = danger || weak ? null : expand ? 'pool' : wantedMachine(me, due(level.machines, state.time))
 	if (machine) {
 		const cost = price(me, machine)
 		if (budget >= cost) {
@@ -183,12 +187,11 @@ function manage(state, player, ai, level, enemies, danger, act) {
 		order(hangar, plane[0])
 	}
 	// Late in a match jeeps make room for tanks
-	const crowded = armed.length >= level.army - 2
 	const jeeps = units.filter(u => u.type === 'jeep' && u.fuse === null)
-	if (level.renews && armed.length >= level.army && jeeps.length && budget >= VEHICLES.tank.cost && me.machines.some(m => m.type === 'heavy' && m.built >= 1)) {
+	if (level.renews && !expand && armed.length >= most && jeeps.length && budget >= VEHICLES.tank.cost && me.machines.some(m => m.type === 'heavy' && m.built >= 1)) {
 		act({type: 'destruct', ids: [jeeps[0].id]})
 	}
-	if (armed.length < level.army) {
+	if (armed.length < most) {
 		for (const heavy of me.machines.filter(m => m.type === 'heavy' && m.built >= 1 && !m.queue.length)) {
 			if (order(heavy, level.heavies[ai.heavies % level.heavies.length])) {
 				ai.heavies++
@@ -263,7 +266,8 @@ function survey(state, player, ai, level, enemies, act) {
 	}
 	const side = player ? -1 : 1
 	const held = state.sites.filter(s => ai.enemySites.includes(s.id))
-	const turrets = held.filter(s => ai.turrets.includes(s.id))
+	// The HQ shoots at planes as well
+	const turrets = [...held.filter(s => ai.turrets.includes(s.id)), state.hqs[1 - player]]
 	const squad = state.units.filter(u => ai.squad.includes(u.id))
 	const missed = LOOKOUTS.map(([x, z], i) => ({i, x: x * side, z: z * side})).filter(s => ai.tries[s.i] >= TRIES && !known[cellAt(s.x, s.z)])
 	const goals = [squad.length && nearest([...held, state.hqs[1 - player]], middle(squad)), missed[0], ai.contact, nearest(held, home), state.hqs[1 - player]]
@@ -286,7 +290,11 @@ function survey(state, player, ai, level, enemies, act) {
 function bomb(state, player, ai, level, enemies, act) {
 	const plane = state.players[player].ready.find(r => r.type === 'bomber')
 	const {radius} = VEHICLES.bomber.flight
-	const guarded = at => state.sites.some(s => ai.turrets.includes(s.id) && gap(s, at) < STRUCTURES.turret.weapon.range + radius)
+	const guns = [
+		...state.sites.filter(s => ai.turrets.includes(s.id)).map(s => ({x: s.x, z: s.z, r: STRUCTURES.turret.weapon.range + 4})),
+		{...state.hqs[1 - player], r: HQ.weapon.range + 4}
+	]
+	const guarded = at => flightPath('bomber', player, state.hqs[player], at, true).some(p => guns.some(g => gap(g, p) < g.r))
 	const armour = enemies.filter(e => VEHICLES[e.type].armored || e.type === 'artillery')
 	let best = null
 	for (const e of plane ? armour : []) {

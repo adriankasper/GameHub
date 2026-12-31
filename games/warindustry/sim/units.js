@@ -15,6 +15,7 @@ export function createUnit(type, owner, x, z) {
 	const rot = owner ? -Math.PI / 2 : Math.PI / 2
 	return {
 		id: makeId(), type, owner, x, z, rot, aim: rot, hp: VEHICLES[type].hp, silent: false, order: null,
+		queue: [], // orders to follow after the current one
 		path: null, goal: null, stuck: 0, near: FAR, reload: 0, reveal: 0, target: null, hitBy: null, hitAt: -99,
 		seen: [owner === 0, owner === 1], cargo: 0, repairing: false,
 		fuse: null // seconds until it blows itself up
@@ -23,10 +24,23 @@ export function createUnit(type, owner, x, z) {
 
 const stop = unit => Object.assign(unit, {path: null, goal: null, stuck: 0, near: FAR})
 
-export function giveOrder(unit, order) {
+function begin(unit, order) {
 	unit.order = order
 	stop(unit)
 }
+
+// later: after everything it was told before, instead of right away
+export function giveOrder(unit, order, later = false) {
+	if (!later) {
+		unit.queue = []
+		begin(unit, order)
+	} else if (unit.queue.length < RULES.orderQueue) {
+		unit.queue.push(order)
+	}
+}
+
+// Orders without an end only end when more are waiting: a place is held until it's clear, and bombarded for a few shots
+const isDone = (unit, posted, target) => posted && !target || unit.order?.type === 'bombard' && unit.order.fired >= RULES.bombardShots
 
 // Drives towards a point. True once there, or as near as it gets
 function drive(state, unit, def, goal, dt) {
@@ -136,7 +150,9 @@ function plan(state, unit, weapon) {
 
 function arrive(unit) {
 	const {order} = unit
-	if (order?.type === 'attack') {
+	if (unit.queue.length) {
+		unit.order = null
+	} else if (order?.type === 'attack') {
 		// Hold what was taken
 		unit.order = {type: 'defend', x: unit.x, z: unit.z}
 	} else if (order && order.type !== 'defend') {
@@ -149,10 +165,17 @@ function act(state, unit, dt) {
 	const {weapon} = def
 	unit.reload = Math.max(0, unit.reload - dt)
 	unit.reveal = Math.max(0, unit.reveal - dt)
+	if (!unit.order && unit.queue.length) {
+		begin(unit, unit.queue.shift())
+	}
 	const {goal, target, point} = plan(state, unit, weapon)
 	unit.target = target?.id ?? null
 	const posted = unit.order?.type === 'defend' && goal === unit.order && gap(unit, goal) < 3
 	const moving = !!goal && !posted
+	if (unit.queue.length && isDone(unit, posted, target)) {
+		unit.order = null
+		return
+	}
 	if (!moving) {
 		stop(unit)
 	} else if (drive(state, unit, def, goal, dt)) {
@@ -226,8 +249,8 @@ export function selfDestruct(units) {
 // Places for a group around a point, nearest first
 export function formation(count) {
 	const spots = []
-	for (let r = -4; r <= 4; r++) {
-		for (let c = -4; c <= 4; c++) {
+	for (let r = -5; r <= 5; r++) {
+		for (let c = -5; c <= 5; c++) {
 			spots.push({x: (c + (r % 2 ? 0.5 : 0)) * 4.8, z: r * 4.4})
 		}
 	}

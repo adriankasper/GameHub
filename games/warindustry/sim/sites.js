@@ -5,9 +5,10 @@ import {tell} from './events.js'
 import {shootPlanes} from './flights.js'
 
 export function createSite(spot, index) {
+	const nothing = {owner: null, kind: null, status: 'empty', hp: 0, aim: 0}
 	return {
 		id: `s${index}`, x: spot.x, z: spot.z, centre: !spot.x && !spot.z, owner: null, kind: null, status: 'empty', delivered: 0, progress: 0, hp: 0,
-		reload: 0, aim: 0, target: null, seen: [false, false], found: [false, false]
+		reload: 0, aim: 0, target: null, seen: [false, false], found: [false, false], memory: [nothing, {...nothing}]
 	}
 }
 
@@ -65,7 +66,7 @@ function guard(state, building, weapon, dt) {
 
 export function stepBuildings(state, dt) {
 	for (const hq of state.hqs) {
-		if (HQ.weapon) {
+		if (HQ.weapon && !shootPlanes(state, hq, HQ.weapon, dt)) {
 			guard(state, hq, HQ.weapon, dt)
 		}
 	}

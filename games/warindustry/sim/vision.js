@@ -50,6 +50,11 @@ export function explore(state, player, list) {
 	}
 }
 
+// What a player last saw at a forward position. They keep seeing that until they come back
+export function remember({memory, owner, kind, status, hp, aim}, player) {
+	memory[player] = {owner, kind, status, hp, aim}
+}
+
 // Marks every object with the players who see it right now
 export function updateVision(state) {
 	for (const player of [0, 1]) {
@@ -62,6 +67,9 @@ export function updateVision(state) {
 		}
 		for (const site of state.sites) {
 			site.found[player] ||= site.seen[player]
+			if (site.seen[player]) {
+				remember(site, player)
+			}
 		}
 		// Terrain changes rarely, so it doesn't need every step
 		if (state.step % 3 === 0) {

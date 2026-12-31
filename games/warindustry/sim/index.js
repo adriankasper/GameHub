@@ -10,7 +10,7 @@ import {createUnit, formation, giveOrder, selfDestruct, stepUnits} from './units
 import {createSite, plannedKind, stepBuildings, stepRepairs} from './sites.js'
 import {tell} from './events.js'
 import {createAI, think} from './ai.js'
-import {cancel, createFactory, demolish, enqueue, loadPrice, place, rally, repeat, stepFactory, toggle} from './factory.js'
+import {armyLimit, cancel, createFactory, demolish, enqueue, isInUse, loadPrice, place, rally, repeat, stepFactory, toggle} from './factory.js'
 
 const STEP = 0.1
 
@@ -68,7 +68,7 @@ function gather(state, player) {
 			continue
 		}
 		const army = state.units.filter(u => u.owner === player)
-		if (army.length >= RULES.unitCap) {
+		if (army.length >= armyLimit(me)) {
 			return
 		}
 		me.ready.splice(me.ready.indexOf(item), 1)
@@ -77,7 +77,7 @@ function gather(state, player) {
 			.reduce((best, s) => gap(s, point) < gap(best, point) ? s : best, hq)
 		const unit = spawn(state, player, item.type, from, from === hq ? 14 : 8, Math.random() * 16 - 8)
 		// The first place around the point that nobody else stands on or drives to. Wide apart, because of bombers
-		const spots = formation(RULES.unitCap + 1).map(s => inside(point.x + s.x * 1.8, point.z + s.z * 1.8))
+		const spots = formation(army.length + 1).map(s => inside(point.x + s.x * 1.8, point.z + s.z * 1.8))
 		const spot = spots.find(s => army.every(u => gap(u.order ?? u, s) > 5)) ?? point
 		giveOrder(unit, {type: 'attack', x: spot.x, z: spot.z})
 	}
@@ -122,7 +122,8 @@ function step(state, dt) {
 }
 
 const ACTIONS = {
-	order(state, player, {ids, order, x, z, target, site}) {
+	// queue: after the orders the vehicles already have
+	order(state, player, {ids, order, x, z, target, site, queue}) {
 		const units = own(state, player, ids)
 		if (order === 'stop') {
 			units.forEach(u => giveOrder(u, null))
@@ -130,19 +131,19 @@ const ACTIONS = {
 			// Only what the player can see may be targeted, or this would reveal hidden units
 			const enemy = findEnemy(state, player, target)
 			if (enemy?.seen[player]) {
-				units.filter(u => VEHICLES[u.type].weapon).forEach(u => giveOrder(u, {type: 'focus', target, x: enemy.x, z: enemy.z}))
+				units.filter(u => VEHICLES[u.type].weapon).forEach(u => giveOrder(u, {type: 'focus', target, x: enemy.x, z: enemy.z}, queue))
 			}
 		} else if (order === 'supply') {
 			const place = supplyGoal(state, player, site)
 			if (place) {
-				units.filter(u => u.cargo).forEach(u => giveOrder(u, {type: 'supply', site, x: place.x, z: place.z}))
+				units.filter(u => u.cargo).forEach(u => giveOrder(u, {type: 'supply', site, x: place.x, z: place.z}, queue))
 			}
 		} else if (['move', 'attack', 'defend', 'retreat', 'bombard'].includes(order) && isPoint(x, z)) {
 			const able = order === 'bombard' ? units.filter(u => VEHICLES[u.type].weapon?.shell) : units
 			const spots = formation(order === 'bombard' ? 1 : able.length)
 			able.forEach((u, i) => {
 				const spot = spots[i % spots.length]
-				giveOrder(u, {type: order, ...inside(x + spot.x, z + spot.z)})
+				giveOrder(u, {type: order, ...inside(x + spot.x, z + spot.z)}, queue)
 			})
 		}
 	},
@@ -163,7 +164,13 @@ const ACTIONS = {
 			place(state.players[player], machine, x, y, !!turned)
 		}
 	},
-	demolish: (state, player, {id}) => demolish(state.players[player], id),
+	demolish(state, player, {id}) {
+		const me = state.players[player]
+		const machine = me.machines.find(m => m.id === id)
+		if (machine && !isInUse(me, machine, state.units.filter(u => u.owner === player).length)) {
+			demolish(me, id)
+		}
+	},
 	toggle: (state, player, {id}) => toggle(state.players[player], id),
 	repeat: (state, player, {id, on}) => repeat(state.players[player], id, on),
 	rally: (state, player, {id, x, z}) => rally(state.players[player], id, isPoint(x, z) ? inside(x, z) : null),
@@ -191,7 +198,7 @@ const ACTIONS = {
 			return
 		}
 		const depot = state.sites.find(s => s.id === point && s.owner === player && s.kind === 'depot' && s.status === 'active')
-		if (state.units.filter(u => u.owner === player).length >= RULES.unitCap || me.materials < loadPrice(me, type) || cargo && site && !supplyGoal(state, player, site)) {
+		if (state.units.filter(u => u.owner === player).length >= armyLimit(me) || me.materials < loadPrice(me, type) || cargo && site && !supplyGoal(state, player, site)) {
 			return
 		}
 		me.ready.splice(index, 1)

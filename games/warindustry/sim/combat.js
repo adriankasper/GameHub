@@ -1,7 +1,7 @@
 // Aiming, firing, shells and damage
 import {RULES, VEHICLES, HQ, STRUCTURES} from '../data.js'
 import {FIELD, FOREST, angleTo, cellAt, clamp, eachCellNear} from './grid.js'
-import {seesGround, viewers} from './vision.js'
+import {remember, seesGround, viewers} from './vision.js'
 import {SPECTATORS, tell, warn} from './events.js'
 
 export const count = (tally, key) => tally[key] = (tally[key] ?? 0) + 1
@@ -87,7 +87,14 @@ function destroy(state, target, by) {
 }
 
 export function clearSite(site) {
+	const {owner} = site
 	Object.assign(site, {owner: null, kind: null, status: 'empty', delivered: 0, progress: 0, hp: 0, reload: 0, target: null})
+	// The owner knows about the loss, even with nobody left to see the place
+	for (const player of [0, 1]) {
+		if (player === owner || site.seen[player]) {
+			remember(site, player)
+		}
+	}
 }
 
 export function damage(state, target, amount, shooterId, by) {
@@ -110,6 +117,9 @@ export function damage(state, target, amount, shooterId, by) {
 function fire(state, shooter, weapon, point, target) {
 	shooter.reload = weapon.reload
 	shooter.reveal = RULES.revealTime
+	if (shooter.order?.type === 'bombard') {
+		shooter.order.fired = (shooter.order.fired ?? 0) + 1
+	}
 	if (weapon.shell) {
 		const angle = Math.random() * Math.PI * 2
 		const miss = Math.sqrt(Math.random()) * weapon.shell.scatter

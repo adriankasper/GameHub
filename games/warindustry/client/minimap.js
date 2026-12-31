@@ -51,7 +51,7 @@ export function createMinimap(canvas, side, fogCanvas, onPick) {
 			}
 			for (const s of view.sites) {
 				dot(s.x, s.z, 8, '#111')
-				dot(s.x, s.z, 6, s.side === 'mine' ? '#5b9cf5' : s.side === 'enemy' ? '#ff6b5e' : s.side === 'neutral' ? '#fff' : '#9aa294')
+				dot(s.x, s.z, 6, s.side === 'mine' ? '#5b9cf5' : s.side === 'enemy' ? '#ff6b5e' : s.seen ? '#fff' : '#9aa294')
 			}
 			for (const h of view.hqs) {
 				dot(h.x, h.z, 14, '#111')

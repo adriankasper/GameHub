@@ -32,6 +32,57 @@ function part(parent, geometry, colour, x, y, z) {
 	return m
 }
 
+// Many pieces as one shape: [geometry, x, y, z, turn]. Drawing each sandbag on its own would be slow
+function merged(name, list) {
+	if (!shapes.has(name)) {
+		const points = []
+		const normals = []
+		for (const [geometry, x, y, z, turn] of list()) {
+			const piece = geometry.toNonIndexed().rotateY(turn).translate(x, y, z)
+			points.push(...piece.attributes.position.array)
+			normals.push(...piece.attributes.normal.array)
+			piece.dispose()
+		}
+		const whole = new THREE.BufferGeometry()
+		whole.setAttribute('position', new THREE.Float32BufferAttribute(points, 3))
+		whole.setAttribute('normal', new THREE.Float32BufferAttribute(normals, 3))
+		shapes.set(name, whole)
+	}
+	return shapes.get(name)
+}
+
+// Two curved walls towards both bases, with a way in from the other sides. Every second row is shifted like bricks
+function sandbags(even) {
+	const bag = new THREE.CapsuleGeometry(0.27, 0.5, 3, 8).rotateX(Math.PI / 2).scale(1.15, 0.85, 1)
+	const list = []
+	for (const middle of [0, Math.PI]) {
+		for (let row = 0; row < 3; row++) {
+			const bags = 9 - row
+			for (let i = 0; i < bags; i++) {
+				if ((i + row) % 2 === (even ? 0 : 1)) {
+					const angle = middle + (i - (bags - 1) / 2) * 0.27
+					const r = 3.15 - row * 0.06
+					list.push([bag, Math.cos(angle) * r, 0.24 + row * 0.4, Math.sin(angle) * r, -angle])
+				}
+			}
+		}
+	}
+	return list
+}
+
+function crate(parent, colour, w, h, d, x, y, z, turn) {
+	const g = new THREE.Group()
+	g.position.set(x, y, z)
+	g.rotation.y = turn
+	parent.add(g)
+	box(g, colour, w, h, d, 0, h / 2, 0)
+	// Lid and straps
+	box(g, 0x3c4430, w + 0.08, 0.1, d + 0.08, 0, h * 0.78, 0)
+	for (const side of [-0.3, 0.3]) {
+		box(g, 0x2e3327, 0.1, h + 0.04, d + 0.06, side * w, h / 2, 0)
+	}
+}
+
 const box = (parent, colour, w, h, d, x, y, z) => part(parent, shape('BoxGeometry', [w, h, d]), colour, x, y, z)
 const tube = (parent, colour, top, bottom, h, x, y, z) => part(parent, shape('CylinderGeometry', [top, bottom, h, 14]), colour, x, y, z)
 
@@ -184,8 +235,17 @@ const BUILD = {
 		box(g, colour, 5.3, 0.4, 3.7, 0, 2.6, -0.9)
 		box(g, 0x2b3032, 2.6, 1.6, 0.1, 0, 1, 0.85)
 	},
+	// An abandoned defence, waiting for someone to build here
 	pad(g) {
-		tube(g, 0xa9a48c, 3, 3.2, 0.2, 0, 0.1, 0)
+		tube(g, 0x8f8460, 3.5, 3.7, 0.12, 0, 0.06, 0)
+		part(g, merged('sandbags', () => sandbags(true)), 0xc9b483, 0, 0, 0)
+		part(g, merged('sandbags2', () => sandbags(false)), 0xb39d6c, 0, 0, 0)
+		crate(g, 0x5f6b43, 1.5, 0.8, 0.9, -1, 0.1, -0.9, 0.25)
+		crate(g, 0x6b7a4b, 1.1, 0.65, 0.75, -0.95, 0.9, -0.85, -0.15)
+		crate(g, 0x5f6b43, 1.2, 0.7, 0.8, 1.2, 0.1, 0.9, 1.2)
+		crate(g, 0x9a7740, 0.8, 0.5, 0.5, -0.6, 0.1, 1.2, -0.5)
+		tube(g, 0x4c5a3a, 0.32, 0.32, 0.9, 1.35, 0.55, -0.9)
+		tube(g, 0x7a4038, 0.32, 0.32, 0.9, 0.65, 0.55, -1.35)
 	},
 	works(g, colour) {
 		tube(g, 0xa9a48c, 3, 3.2, 0.2, 0, 0.1, 0)
@@ -231,6 +291,22 @@ const MACHINE = {
 		const r = Math.min(w, d) * 0.42
 		tube(g, 0xb9bcb2, r, r, 3.2, 0, 1.9, 0)
 		tube(g, 0x8d9088, 0.3, r, 0.8, 0, 3.8, 0)
+	},
+	// A shelter with vehicles parked under it
+	pool(g, w, d) {
+		box(g, 0x6d7068, w, 0.3, d, 0, 0.15, 0)
+		for (const x of [-w * 0.24, w * 0.24]) {
+			box(g, 0x4a5a3c, w * 0.3, 0.8, d * 0.62, x, 0.8, d * 0.1)
+			box(g, 0x2b3032, w * 0.24, 0.6, d * 0.24, x, 1.4, 0)
+			box(g, 0xf2c230, w * 0.3, 0.04, 0.2, x, 0.32, d * 0.46)
+		}
+		for (const [x, z] of [[-1, -1], [1, -1], [-1, 0.1], [1, 0.1]]) {
+			box(g, 0x3b3f3c, 0.3, 3, 0.3, x * w * 0.45, 1.7, z * d * 0.44)
+		}
+		box(g, 0x5f7a4a, w, 0.3, d * 0.6, 0, 3.3, -d * 0.2)
+		for (const x of [-0.25, 0, 0.25]) {
+			box(g, 0xf2c230, 0.35, 0.05, d * 0.45, x * w, 3.48, -d * 0.2)
+		}
 	},
 	light(g, w, d) {
 		hall(g, w, d, 2.6, 0x3f86e8, 1)

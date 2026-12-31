@@ -79,6 +79,39 @@ export function createActors({scene, camera}, side) {
 	const weaponRings = (weapon, colour) => !weapon ? [] :
 		[[weapon.range, colour, true], ...(weapon.minRange ? [[weapon.minRange, 0xff6b5e, false]] : [])]
 
+	// Where a plane will fly: dashes on the ground that move along the path
+	const route = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshBasicMaterial({color: 0xffd94a, transparent: true, opacity: 0.85, depthTest: false, depthWrite: false, side: THREE.DoubleSide}))
+	route.renderOrder = 6
+	route.frustumCulled = false
+	route.visible = false
+	scene.add(route)
+	const DASH = 6
+	const GAP = 4
+
+	function drawRoute(points) {
+		const corners = []
+		// How far into the pattern of dashes the path starts
+		let at = clock * 14 % (DASH + GAP) - DASH - GAP
+		for (let i = 1; i < points.length; i++) {
+			const [a, b] = [points[i - 1], points[i]]
+			const length = Math.hypot(b.x - a.x, b.z - a.z)
+			const [dx, dz] = [(b.x - a.x) / length, (b.z - a.z) / length]
+			for (let start = at; start < length; start += DASH + GAP) {
+				const from = Math.max(0, start)
+				const to = Math.min(length, start + DASH)
+				if (to > from) {
+					const corner = (d, side) => [a.x + dx * d - dz * side, 0.4, a.z + dz * d + dx * side]
+					const [p, q, r, s] = [corner(from, 0.45), corner(from, -0.45), corner(to, 0.45), corner(to, -0.45)]
+					corners.push(...p, ...q, ...r, ...q, ...s, ...r)
+				}
+			}
+			at = (at - length) % (DASH + GAP)
+		}
+		route.geometry.dispose()
+		route.geometry = new THREE.BufferGeometry()
+		route.geometry.setAttribute('position', new THREE.Float32BufferAttribute(corners, 3))
+	}
+
 	const area = new THREE.Mesh(disc, paint(0xffd94a, 0.3))
 	area.rotation.x = -Math.PI / 2
 	area.renderOrder = 6
@@ -132,13 +165,10 @@ export function createActors({scene, camera}, side) {
 		scene.remove(actor.root)
 		// Shared shapes stay, marks belong to one actor
 		actor.ring?.geometry.dispose()
-		for (const m of [actor.ring, ...actor.bar?.children ?? [], actor.line]) {
+		for (const m of [actor.ring, ...actor.bar?.children ?? []]) {
 			m?.material.dispose()
 		}
-		if (actor.line) {
-			scene.remove(actor.line)
-			actor.line.geometry.dispose()
-		}
+		dropLine(actor)
 		actors.delete(key)
 	}
 
@@ -161,23 +191,49 @@ export function createActors({scene, camera}, side) {
 		return actors.get(key) ?? addActor(key, look, options)
 	}
 
-	function showOrder(actor, unit, selected) {
-		const show = selected && unit.order
-		if (!actor.line && show) {
-			const shape = new THREE.BufferGeometry()
-			shape.setAttribute('position', new THREE.Float32BufferAttribute(6, 3))
-			actor.line = new THREE.Line(shape, new THREE.LineBasicMaterial({transparent: true, opacity: 0.6, depthTest: false}))
-			actor.line.renderOrder = 6
-			actor.line.frustumCulled = false
-			scene.add(actor.line)
-		}
-		if (actor.line) {
-			actor.line.visible = !!show
-			if (show) {
-				actor.line.material.color.set(ORDER_COLOURS[unit.order.type])
-				actor.lineTo = unit.order
+	function dropLine({line}) {
+		if (line) {
+			scene.remove(line)
+			for (const o of [line, ...line.children]) {
+				o.geometry.dispose()
+				o.material.dispose()
 			}
 		}
+	}
+
+	// A line through everything the unit was told to do, with a dot at each stop
+	function showOrder(actor, unit, selected) {
+		const stops = selected && unit.order ? [unit.order, ...unit.queue ?? []] : []
+		const key = stops.map(s => `${s.type} ${s.x} ${s.z}`).join()
+		if ((actor.lineKey ?? '') === key) {
+			return
+		}
+		actor.lineKey = key
+		dropLine(actor)
+		actor.line = null
+		if (!stops.length) {
+			return
+		}
+		const points = stops.flatMap((s, i) => i ? [stops[i - 1].x, 0.5, stops[i - 1].z, s.x, 0.5, s.z] : [unit.x, 0.5, unit.z, s.x, 0.5, s.z])
+		const colours = stops.flatMap(s => {
+			const {r, g, b} = new THREE.Color(ORDER_COLOURS[s.type])
+			return [r, g, b, r, g, b]
+		})
+		const look = {vertexColors: true, transparent: true, depthTest: false}
+		const lines = new THREE.BufferGeometry()
+		lines.setAttribute('position', new THREE.Float32BufferAttribute(points, 3))
+		lines.setAttribute('color', new THREE.Float32BufferAttribute(colours, 3))
+		const ends = new THREE.BufferGeometry()
+		ends.setAttribute('position', lines.attributes.position)
+		ends.setAttribute('color', lines.attributes.color)
+		ends.setIndex(stops.map((s, i) => i * 2 + 1))
+		actor.line = new THREE.LineSegments(lines, new THREE.LineBasicMaterial({...look, opacity: 0.6}))
+		actor.line.add(new THREE.Points(ends, new THREE.PointsMaterial({...look, size: 7, sizeAttenuation: false})))
+		for (const o of [actor.line, actor.line.children[0]]) {
+			o.renderOrder = 6
+			o.frustumCulled = false
+		}
+		scene.add(actor.line)
 	}
 
 	function sync(view, selection) {
@@ -217,7 +273,7 @@ export function createActors({scene, camera}, side) {
 			}
 		}
 		for (const s of view.sites) {
-			const look = s.side === 'unknown' || !s.kind ? 'pad' : s.status === 'active' ? s.kind : 'works'
+			const look = !s.kind ? 'pad' : s.status === 'active' ? s.kind : 'works'
 			const mine = s.side === 'mine'
 			// How far the enemy is with building isn't known
 			const progress = look === 'works' ? s.progress : undefined
@@ -228,7 +284,7 @@ export function createActors({scene, camera}, side) {
 				fillBar(actor, actor.second, progress ?? 0)
 			}
 			actor.ring.visible = true
-			actor.ring.material.color.set(mine ? MINE : s.side === 'enemy' ? ENEMY : s.centre ? CENTRE : s.side === 'neutral' ? 0xffffff : 0x9aa294)
+			actor.ring.material.color.set(mine ? MINE : s.side === 'enemy' ? ENEMY : s.centre ? CENTRE : s.seen ? 0xffffff : 0x9aa294)
 			actor.ring.material.opacity = selection.has(s.id) ? 1 : 0.45
 			const def = STRUCTURES[look]
 			showRanges(actor, !selection.has(s.id) || !def ? [] :
@@ -420,6 +476,13 @@ export function createActors({scene, camera}, side) {
 				area.scale.setScalar(r)
 			}
 		},
+		// The way a plane would take, or nothing
+		showRoute(points) {
+			route.visible = !!points
+			if (points) {
+				drawRoute(points)
+			}
+		},
 		// Shows where an order was given
 		ping(x, z, type) {
 			const ring = new THREE.Mesh(new THREE.RingGeometry(0.8, 1, 24), paint(ORDER_COLOURS[type] ?? 0xffffff))
@@ -486,10 +549,9 @@ export function createActors({scene, camera}, side) {
 					}
 				}
 				actor.bar?.quaternion.copy(camera.quaternion)
-				if (actor.line?.visible) {
+				if (actor.line) {
 					const {position} = actor.line.geometry.attributes
 					position.setXYZ(0, root.position.x, 0.5, root.position.z)
-					position.setXYZ(1, actor.lineTo.x, 0.5, actor.lineTo.z)
 					position.needsUpdate = true
 				}
 			}

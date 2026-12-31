@@ -6,7 +6,9 @@ export const HQ_X = 200
 export const TERRAIN_SPEED = [1, 0.6, 1.4, 0] // field, forest, road, lake
 
 export const RULES = {
-	unitCap: 40, // vehicles on the battlefield. Those waiting to be deployed have their own limits, see stock
+	unitCap: 40, // vehicles on the battlefield, motor pools add to it. Those waiting to be deployed have their own limits, see stock
+	orderQueue: 10, // how many orders can wait behind the current one
+	bombardShots: 4, // artillery with more orders waiting moves on after these
 	closeDetect: 5, // the only way to spot a vehicle in a forest
 	revealTime: 3, // firing from a forest gives the position away
 	silentMemory: 5, // how long a silent unit keeps answering an attacker
@@ -56,7 +58,7 @@ export const VEHICLES = {
 export const HQ = {
 	name: 'HQ', hp: 3000, vision: 28, radius: 6,
 	// Stops jeeps from camping at the exit. Remove this line for an unarmed HQ
-	weapon: {range: 20, damage: 6, reload: 0.25, aim: 4, vsArmor: 0.3}
+	weapon: {range: 20, damage: 6, reload: 0.25, aim: 4, vsArmor: 0.3, antiAir: 12}
 }
 
 export const STRUCTURES = {
@@ -87,6 +89,8 @@ export const MACHINES = {
 	generator: {name: 'Power generator', cost: 100, time: 10, w: 2, h: 2, supply: 10},
 	extractor: {name: 'Resource extractor', cost: 200, costStep: 200, time: 15, w: 2, h: 2, power: 3, income: 1.5},
 	storage: {name: 'Storage facility', cost: 100, time: 10, w: 2, h: 2, storage: 500},
+	// army: more vehicles on the battlefield. stock: more of each kind waiting to be deployed. most: how many one player can have
+	pool: {name: 'Motor pool', cost: 200, costStep: 100, time: 15, w: 2, h: 2, army: 10, stock: 2, most: 4},
 	light: {name: 'Light vehicle factory', cost: 150, time: 15, w: 3, h: 2, power: 3, makes: ['jeep', 'truck']},
 	heavy: {name: 'Heavy vehicle factory', cost: 300, time: 25, w: 3, h: 3, power: 6, makes: ['tank', 'artillery']},
 	aircraft: {name: 'Aircraft factory', cost: 250, time: 20, w: 4, h: 2, power: 4, makes: ['recon', 'bomber']}
@@ -107,6 +111,7 @@ export const AI = {
 		jeeps: 4,
 		heavies: ['tank', 'tank', 'tank', 'artillery'], // what heavy factories make, in turn
 		army: 8, // most armed vehicles at once
+		pools: 0, // motor pools it builds once the army is that large, each adds to it
 		renews: false, // whether jeeps blow themselves up to make room for tanks once the army is that large
 		guard: 30, guardLimit: 300, // army it wants before expanding further, per minute played. The limit applies after the first attack
 		firstAttack: 540, wave: 300, waveGrowth: 100, waveLimit: 600,
@@ -126,6 +131,7 @@ export const AI = {
 		jeeps: 4,
 		heavies: ['tank', 'tank', 'tank', 'artillery'],
 		army: 20,
+		pools: 1,
 		renews: true,
 		guard: 60, guardLimit: 400,
 		firstAttack: 270, wave: 550, waveGrowth: 250, waveLimit: 1800,
@@ -145,6 +151,7 @@ export const AI = {
 		jeeps: 2,
 		heavies: ['tank', 'tank', 'tank', 'tank', 'tank', 'tank', 'tank', 'artillery'],
 		army: 34,
+		pools: 3,
 		renews: true,
 		guard: 150, guardLimit: 500,
 		firstAttack: 200, wave: 1500, waveGrowth: 300, waveLimit: 3000,

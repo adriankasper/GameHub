@@ -3,7 +3,8 @@ import assert from 'node:assert/strict'
 import {createState, onAction, tick} from './sim/index.js'
 import {view} from './sim/view.js'
 import {createUnit} from './sim/units.js'
-import {isWorking} from './sim/factory.js'
+import {armyLimit, isWorking, stockLimit} from './sim/factory.js'
+import {flightPath} from './sim/flights.js'
 import {createAI, think} from './sim/ai.js'
 import {updateVision} from './sim/vision.js'
 import {CELLS, FIELD, FOREST, LAKE, angleTo, cellAt} from './sim/grid.js'
@@ -143,15 +144,30 @@ test('nothing hidden is sent to the other player', () => {
 	assert.equal(view(state, 'a').terrain[70][220], '0')
 })
 
-test('an unseen position that changed hands is shown as unknown', () => {
+test('a position out of sight stays the way it was last seen', () => {
 	const state = setup()
-	const site = state.sites[4]
-	site.found[0] = true
-	Object.assign(site, {owner: 1, kind: 'turret', status: 'active', hp: 400})
+	const site = Object.assign(state.sites[0], {x: 0, z: 0, owner: 1, kind: 'turret', status: 'active', hp: 400})
+	const seen = () => view(state, 'a').sites.find(s => s.id === site.id)
+	const scout = add(state, 'jeep', 0, -20, 0)
+	scout.silent = true
 	updateVision(state)
-	const shown = view(state, 'a').sites.find(s => s.id === site.id)
-	assert.equal(shown.side, 'unknown')
-	assert.equal(shown.kind, undefined)
+	assert.deepEqual([seen().side, seen().kind, seen().seen], ['enemy', 'turret', true])
+	scout.x = -120
+	Object.assign(site, {kind: 'radio', hp: 100})
+	updateVision(state)
+	assert.deepEqual([seen().side, seen().kind, seen().hp, seen().seen], ['enemy', 'turret', 400, false])
+	assert.ok(!JSON.stringify(view(state, 'a').sites).includes('radio'))
+	scout.x = -20
+	updateVision(state)
+	assert.deepEqual([seen().kind, seen().hp], ['radio', 100])
+	// The owner knows when it is destroyed, with nobody left there
+	add(state, 'tank', 0, -12, 0)
+	Object.assign(site, {hp: 1})
+	run(state, 5)
+	assert.equal(site.owner, null)
+	const lost = view(state, 'b').sites.find(s => s.id === site.id)
+	assert.deepEqual([lost.side, lost.kind], ['neutral', null])
+	assert.equal(seen().side, 'neutral')
 })
 
 test('tanks beat jeeps of the same price, friendly fire does nothing', () => {
@@ -659,7 +675,7 @@ test('the computer\'s artillery shells known buildings from afar', () => {
 	assert.ok(!decide().some(a => a.order === 'bombard'), 'without starting over each time')
 })
 
-test('the computer gives its factories a rally point and swaps jeeps for tanks in a full army', () => {
+test('the computer gives its factories a rally point, builds motor pools and swaps jeeps for tanks in a full army', () => {
 	const {state, me, decide} = computer()
 	act(state, 'a', {type: 'build', machine: 'generator', x: 0, y: 3, turned: false})
 	me.materials = 400
@@ -672,6 +688,12 @@ test('the computer gives its factories a rally point and swaps jeeps for tanks i
 	me.materials = 500
 	decide()
 	assert.ok(me.machines.filter(m => MACHINES[m.type].makes).every(m => m.rally))
+	assert.ok(me.machines.some(m => m.type === 'pool') && jeep.fuse === null, 'first it makes more room')
+	for (let i = 1; i < AI.hard.pools; i++) {
+		act(state, 'a', {type: 'build', machine: 'pool', x: 6 + i * 2, y: 3, turned: false})
+		me.materials = 500
+	}
+	decide()
 	assert.ok(jeep.fuse !== null)
 	assert.ok(state.units.every(u => u === jeep || u.fuse === null))
 })
@@ -704,7 +726,6 @@ test('bombers hurt groups of tanks, but not buildings', () => {
 	assert.ok(group > 900, `${group}`)
 	const site = Object.assign(state.sites[5], {x: 0, z: 0, owner: 1, kind: 'turret', status: 'active', hp: 400})
 	assert.ok(bombing(state, [site]) < 100)
-	assert.ok(bombing(state, [state.hqs[1]]) < 200)
 })
 
 test('bombers fly a smooth loop through their target and back home', () => {
@@ -760,20 +781,111 @@ test('turrets shoot down planes that cross their range', () => {
 	}
 })
 
-test('bombers approach away from turrets the player can see', () => {
-	for (const z of [58, -58]) {
-		for (let i = 0; i < 6; i++) {
+test('bombers come from the half of the map their target is in, along the path shown before', () => {
+	for (const owner of [0, 1]) {
+		for (const [x, z] of [[0, 60], [0, -60], [100, 100], [-100, -20], [0, 0], [170 * (owner ? 1 : -1), 30]]) {
 			const state = setup()
-			Object.assign(state.sites[1], {x: -100, z, owner: 1, kind: 'turret', status: 'active', hp: 400})
-			add(state, 'jeep', 0, -100, z * 0.65).silent = true
-			run(state, 0.1)
-			state.players[0].ready.push({id: 'b', type: 'bomber'})
-			act(state, 'a', {type: 'deploy', id: 'b', x: 0, z: 0})
-			const start = state.flights[0]
-			run(state, 2)
-			assert.ok(Math.sign(start.z) === -Math.sign(z))
+			const hq = state.hqs[owner]
+			const route = flightPath('bomber', owner, hq, {x, z})
+			state.players[owner].ready.push({id: 'b', type: 'bomber'})
+			act(state, 'ab'[owner], {type: 'deploy', id: 'b', x, z})
+			const f = state.flights[0]
+			const half = z || (owner ? -1 : 1)
+			let widest = 0
+			while (f.flown < f.run) {
+				run(state, 0.1)
+				// How far it is from the straight line to the target, towards the edge of that half
+				widest += (f.z - (hq.z + (z - hq.z) * (f.x - hq.x) / (x - hq.x))) * Math.sign(half)
+				assert.ok(route.some(p => near(f, p.x, p.z, 12)), 'flies where the line was')
+			}
+			assert.ok(widest > 0, `${owner} ${x} ${z}`)
 		}
 	}
+})
+
+test('the HQ shoots down planes as well', () => {
+	const state = setup()
+	state.players[0].ready.push({id: 'b', type: 'bomber'})
+	act(state, 'a', {type: 'deploy', id: 'b', x: state.hqs[1].x, z: 0})
+	run(state, 25)
+	assert.deepEqual([state.players[0].stats.lost, state.hqs[1].hp], [{bomber: 1}, HQ.hp])
+})
+
+test('orders given in a row are followed one after another', () => {
+	const state = setup()
+	const tank = add(state, 'tank', 0, -100, 0)
+	const later = (order, extra) => act(state, 'a', {type: 'order', ids: [tank.id], order, queue: true, ...extra})
+	later('move', {x: -90, z: 0})
+	later('attack', {x: -90, z: 10})
+	later('defend', {x: -80, z: 10})
+	later('move', {x: -80, z: 0})
+	run(state, 0.2)
+	assert.deepEqual([tank.order.type, tank.queue.map(o => o.type)], ['move', ['attack', 'defend', 'move']], 'the first one starts at once')
+	assert.equal(view(state, 'a').units.find(u => u.id === tank.id).queue.length, 3)
+	const places = []
+	for (let i = 0; i < 400; i++) {
+		run(state, 0.1)
+		places.push({x: tank.x, z: tank.z})
+	}
+	const when = (x, z) => places.findIndex(p => near(p, x, z, 3.5))
+	const order = [when(-90, 0), when(-90, 10), when(-80, 10), when(-80, 0)]
+	assert.ok(order[0] >= 0 && order.every((n, i) => !i || n > order[i - 1]), order.join())
+	assert.deepEqual([tank.order, tank.queue], [null, []])
+	later('move', {x: 0, z: 0})
+	later('move', {x: 50, z: 0})
+	act(state, 'a', {type: 'order', ids: [tank.id], order: 'move', x: -100, z: 0})
+	assert.deepEqual(tank.queue, [], 'a normal order replaces them all')
+	for (let i = 0; i < 30; i++) {
+		later('move', {x: i, z: 0})
+	}
+	assert.equal(tank.queue.length, RULES.orderQueue)
+	assert.deepEqual(JSON.parse(JSON.stringify(state)), state)
+})
+
+test('artillery with more orders moves on after a few shots, and one truck after another delivers', () => {
+	const state = setup()
+	const gun = add(state, 'artillery', 0, -60, 0)
+	const both = {type: 'order', ids: [gun.id], queue: true}
+	act(state, 'a', {...both, order: 'bombard', x: 0, z: 0})
+	run(state, RULES.bombardShots * VEHICLES.artillery.weapon.reload + 10)
+	assert.equal(gun.order.type, 'bombard', 'keeps firing while nothing else waits')
+	act(state, 'a', {...both, order: 'move', x: -60, z: 10})
+	run(state, 1)
+	assert.equal(gun.order.type, 'move')
+	const site = Object.assign(state.sites[0], {x: -100, z: 20, found: [true, true]})
+	act(state, 'a', {type: 'plan', site: site.id, kind: 'radio'})
+	const truck = add(state, 'truck', 0, -120, 0)
+	act(state, 'a', {type: 'order', ids: [truck.id], order: 'move', x: -110, z: 0})
+	act(state, 'a', {type: 'order', ids: [truck.id], order: 'supply', site: site.id, queue: true})
+	run(state, 10)
+	assert.deepEqual([site.owner, site.kind], [0, 'radio'])
+})
+
+test('motor pools make room for more vehicles, and cannot be sold while they are needed', () => {
+	const state = setup()
+	const me = state.players[0]
+	me.noCost = true
+	const spots = [[0, 3], [2, 3], [4, 3], [6, 3], [8, 3]]
+	spots.forEach(([x, y]) => act(state, 'a', {type: 'build', machine: 'pool', x, y, turned: false}))
+	const pools = me.machines.filter(m => m.type === 'pool')
+	assert.equal(pools.length, MACHINES.pool.most)
+	assert.equal(armyLimit(me), RULES.unitCap, 'not before they are finished')
+	run(state, MACHINES.pool.time + 1)
+	assert.equal(view(state, 'a').me.armyLimit, RULES.unitCap + 4 * MACHINES.pool.army)
+	assert.equal(stockLimit(me, 'jeep'), VEHICLES.jeep.stock + 4 * MACHINES.pool.stock)
+	while (state.units.length < armyLimit(me) - 1) {
+		add(state, 'jeep', 0, -100, 60)
+	}
+	for (const id of ['x', 'y']) {
+		me.ready.push({id, type: 'jeep'})
+		act(state, 'a', {type: 'deploy', id, point: 'base'})
+	}
+	assert.deepEqual([state.units.length, me.ready.length], [armyLimit(me), 1])
+	act(state, 'a', {type: 'demolish', id: pools[0].id})
+	assert.ok(me.machines.includes(pools[0]))
+	state.units.length -= MACHINES.pool.army
+	act(state, 'a', {type: 'demolish', id: pools[0].id})
+	assert.ok(!me.machines.includes(pools[0]))
 })
 
 test('a bomber shows its target only for a moment', () => {

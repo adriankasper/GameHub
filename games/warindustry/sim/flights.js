@@ -1,5 +1,5 @@
 // Planes: recon planes circle above their area, bombers fly one big loop through theirs
-import {RULES, STRUCTURES, VEHICLES} from '../data.js'
+import {RULES, VEHICLES} from '../data.js'
 import {angleTo, clamp, inside} from './grid.js'
 import {count, gap, makeId} from './combat.js'
 import {SPECTATORS, tell} from './events.js'
@@ -37,19 +37,25 @@ function spotOn({x, z, rot, long, wide, lift}, side, angle) {
 	return {x: x + Math.sin(rot) * along + Math.cos(rot) * aside, z: z + Math.cos(rot) * along - Math.sin(rot) * aside}
 }
 
-// The way in that keeps away from turrets the player can see, so the bombs get there. On the way back it no longer matters.
-// Otherwise left to chance, so nobody can tell where it comes from
-function pickSide(state, owner, path) {
-	const turrets = state.sites.filter(s => s.owner === 1 - owner && s.kind === 'turret' && s.status === 'active' && s.seen[owner])
-	const danger = side => {
-		let spots = 0
-		for (let i = 0; i < 80; i++) {
-			const spot = spotOn(path, side, path.start - i / 80 * (path.start - path.tip))
-			spots += turrets.some(t => gap(t, spot) <= STRUCTURES.turret.weapon.range) ? 1 : 0
-		}
-		return spots
+// Which way round it goes: out over the half of the map the target is in, and back through the middle.
+// Always the same for a target, so the player can see the path beforehand
+function pickSide(owner, path, z) {
+	const half = Math.sign(z) || (owner ? -1 : 1)
+	return Math.sign(-Math.sin(path.rot) * half) || 1
+}
+
+// Where a plane will fly, for the screen and for the computer. toTarget: only the way there
+export function flightPath(type, owner, hq, target, toTarget = false) {
+	const from = {x: hq.x, z: hq.z}
+	const to = inside(target.x, target.z)
+	if (type !== 'bomber') {
+		return [from, to]
 	}
-	return Math.sign(danger(1) - danger(-1)) * -1 || (Math.random() < 0.5 ? -1 : 1)
+	const path = loop(from, to)
+	const side = pickSide(owner, path, to.z)
+	const turn = toTarget ? path.start - path.tip : Math.PI * 2
+	const parts = Math.ceil(turn * 24)
+	return Array.from({length: parts + 1}, (_, i) => spotOn(path, side, path.start - i / parts * turn))
 }
 
 // How far a bomber flies until it is above its target
@@ -74,7 +80,7 @@ export function launch(state, owner, type, x, z) {
 		const from = {x: hx, z: hz}
 		const to = {x: tx, z: tz}
 		const path = loop(from, to)
-		Object.assign(flight, {side: pickSide(state, owner, path), angle: path.start, flown: 0, run: approach(from, to), dropped: 0, look: 0})
+		Object.assign(flight, {side: pickSide(owner, path, tz), angle: path.start, flown: 0, run: approach(from, to), dropped: 0, look: 0})
 	} else {
 		Object.assign(flight, {phase: 'out', t: 0})
 	}
@@ -180,7 +186,7 @@ function shootDown(state, turret, f) {
 		const from = player === SPECTATORS || turret.seen[player] ? [turret.x, turret.z] : null
 		const to = sees(state, player, f) ? [f.x, f.z] : null
 		if (from || to) {
-			tell(state, player, {type: 'shot', from, to, by: from ? 'turret' : null, heavy: true, high: RULES.altitude})
+			tell(state, player, {type: 'shot', from, to, by: from ? turret.kind ?? 'hq' : null, heavy: true, high: RULES.altitude})
 		}
 	}
 }
