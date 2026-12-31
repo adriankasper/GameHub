@@ -128,6 +128,27 @@ test('fog hides enemies, and forests hide them until touching distance', () => {
 	assert.ok(sees())
 })
 
+test('only a patch of trees bigger than the vehicle hides it', () => {
+	const state = setup()
+	const tank = add(state, 'tank', 1, 1, 1)
+	const scout = add(state, 'jeep', 1, 1, 1)
+	add(state, 'tank', 0, 16, 1).silent = true
+	const hidden = (...trees) => {
+		state.terrain.fill(FIELD)
+		trees.forEach(([x, z]) => state.terrain[cellAt(x, z)] = FOREST)
+		updateVision(state)
+		return [tank, scout].map(u => !u.seen[0])
+	}
+	const block = (w, h) => Array.from({length: w * h}, (_, i) => [1 + i % w * 2, 1 + Math.floor(i / w) * 2])
+	assert.deepEqual(hidden([1, 1]), [false, false], 'a single tree')
+	assert.deepEqual(hidden(...block(2, 2)), [false, false])
+	assert.deepEqual(hidden(...block(3, 2)), [false, true], 'enough for a scout')
+	assert.deepEqual(hidden(...block(3, 3)), [true, true])
+	assert.deepEqual(hidden([1, 1], ...block(5, 5).map(([x, z]) => [x + 4, z])), [false, false], 'trees further away do not count')
+	assert.deepEqual(hidden(...block(1, 20)), [false, false], 'nor does the end of a thin row')
+	assert.deepEqual(hidden(...block(12, 12)), [true, true], 'even the edge of a real forest does')
+})
+
 test('recon planes see into forests, radio stations do not', () => {
 	const state = setup()
 	const tank = add(state, 'tank', 1, 20, 0)
@@ -155,6 +176,8 @@ test('nothing hidden is sent to the other player', () => {
 		assert.ok(!text.includes(secret))
 	}
 	assert.equal(view(state, 'a').hqs[1].hp, null)
+	assert.equal(view(state, 'a').hqs[1].aim, null)
+	assert.equal(typeof view(state, 'a').hqs[0].aim, 'number')
 	assert.ok(view(state, 'a').sites.length < 9)
 	assert.ok(!('blocked' in view(state, 'a')) && !('players' in view(state, 'a')))
 	// The unexplored half of the map stays unknown
@@ -722,14 +745,34 @@ test('testing mode: switches for each player', () => {
 	placeFree(state, 'b')
 	// No fog, for one side only
 	const hidden = add(state, 'jeep', 1, 0, 0)
-	state.terrain[cellAt(0, 0)] = FOREST
+	for (const x of [-3, -1, 1, 3]) {
+		for (const z of [-3, -1, 1, 3]) {
+			state.terrain[cellAt(x, z)] = FOREST
+		}
+	}
 	const sees = id => view(state, id).units.some(u => u.id === hidden.id)
 	run(state, 0.3)
 	assert.ok(!sees('a'))
+	const places = view(state, 'a').sites.length
 	mod(0, 'sight')
-	assert.ok(sees('a') && me.known.every(Boolean) && !other.known.every(Boolean))
+	// Only rows that changed are sent, so they are put together like in the browser
+	const terrain = {}
+	const lands = () => [...Array(140).keys()].flatMap((_, r) => rowOf({terrain: Object.assign(terrain, r ? {} : view(state, 'a').terrain)}, r))
+	const explored = me.known.filter(Boolean).length
+	assert.ok(sees('a') && lands().every(Boolean) && view(state, 'a').sites.length === state.sites.length)
+	run(state, 1)
+	assert.equal(me.known.filter(Boolean).length, explored, 'it explores nothing')
 	mod(0, 'sight', false)
-	assert.ok(!sees('a'))
+	assert.ok(!sees('a') && !lands().every(Boolean))
+	assert.equal(view(state, 'a').sites.length, places, 'the dense fog is back')
+	// Clearing the dense fog leaves the light one
+	const site = Object.assign(state.sites.find(s => !s.found[0]), {owner: 1, kind: 'turret', status: 'active', hp: 400})
+	test({do: 'explore', player: 0})
+	assert.ok(!sees('a') && lands().every(Boolean) && !other.known.every(Boolean))
+	assert.deepEqual(view(state, 'a').testing.players.map(p => p.explored), [true, false])
+	const seen = view(state, 'a').sites.find(s => s.id === site.id)
+	assert.deepEqual([view(state, 'a').sites.length, seen.kind, seen.seen], [state.sites.length, 'turret', false])
+	Object.assign(site, {owner: null, kind: null, status: 'empty', hp: 0})
 	// Building at once, without limits
 	mod(0, 'instant')
 	mod(0, 'materials')
@@ -761,7 +804,7 @@ test('testing mode: switches for each player', () => {
 test('testing mode: nobody changes the rules of another person', () => {
 	const {state} = testMatch()
 	const copy = JSON.stringify(state.players)
-	for (const action of [{do: 'mod', mod: 'immortal', on: true}, {do: 'rate', rate: 'income', value: 5}, {do: 'give', amount: 100}, {do: 'heal'}]) {
+	for (const action of [{do: 'mod', mod: 'immortal', on: true}, {do: 'rate', rate: 'income', value: 5}, {do: 'give', amount: 100}, {do: 'heal'}, {do: 'explore'}]) {
 		act(state, 'a', {type: 'test', player: 1, ...action})
 	}
 	assert.equal(JSON.stringify(state.players), copy)

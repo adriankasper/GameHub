@@ -1,5 +1,5 @@
 // Who can see what. Each player has their own answer to everything here
-import {RULES, VEHICLES, HQ, STRUCTURES, UNFINISHED} from '../data.js'
+import {MAP, RULES, VEHICLES, HQ, STRUCTURES, UNFINISHED} from '../data.js'
 import {DEPTH, FOREST, WIDTH, cellAt, eachCellNear} from './grid.js'
 
 const EVERYWHERE = Math.hypot(WIDTH, DEPTH)
@@ -35,7 +35,8 @@ export function viewers(state, player) {
 		}
 	}
 	if (state.players[player].mods.sight) {
-		list.push({x: 0, z: 0, r: EVERYWHERE, touch: EVERYWHERE, noticed: true})
+		// Only as long as it's switched on, so it explores nothing
+		list.push({x: 0, z: 0, r: EVERYWHERE, touch: EVERYWHERE, noticed: true, lent: true})
 	}
 	return list
 }
@@ -43,7 +44,35 @@ export function viewers(state, player) {
 const within = (list, x, z, key) => list.some(v => Math.hypot(v.x - x, v.z - z) <= v[key])
 export const seesGround = (list, x, z) => within(list, x, z, 'r')
 
-const inCover = (state, unit) => state.terrain[cellAt(unit.x, unit.z)] === FOREST && unit.reveal <= 0
+// Whether enough trees stand together around a unit to hide all of it.
+// Only those close by count, or a long row of single trees would do as well
+function amongTrees({terrain}, unit) {
+	const start = cellAt(unit.x, unit.z)
+	if (terrain[start] !== FOREST) {
+		return false
+	}
+	const {radius} = VEHICLES[unit.type]
+	const enough = Math.PI * (radius + RULES.coverMargin) ** 2 / MAP.cell ** 2
+	const near = new Set()
+	eachCellNear(unit.x, unit.z, radius + 2 * MAP.cell, i => terrain[i] === FOREST && near.add(i))
+	near.delete(start)
+	const patch = [start]
+	for (const i of patch) {
+		if (patch.length >= enough) {
+			return true
+		}
+		for (const row of [-MAP.cols, 0, MAP.cols]) {
+			for (const next of [i + row - 1, i + row, i + row + 1]) {
+				if (near.delete(next)) {
+					patch.push(next)
+				}
+			}
+		}
+	}
+	return false
+}
+
+const inCover = (state, unit) => unit.reveal <= 0 && amongTrees(state, unit)
 
 const seesUnit = (state, list, unit) => within(list, unit.x, unit.z, inCover(state, unit) ? 'touch' : 'r')
 
@@ -55,9 +84,23 @@ export const seemsHidden = (state, list, unit) =>
 export function explore(state, player, list) {
 	const {known} = state.players[player]
 	for (const v of list) {
-		eachCellNear(v.x, v.z, v.r, i => known[i] = state.terrain[i] + 1)
+		if (!v.lent) {
+			eachCellNear(v.x, v.z, v.r, i => known[i] = state.terrain[i] + 1)
+		}
 	}
 }
+
+// As if the player had looked at everything once
+export function exploreAll(state, player) {
+	state.players[player].known = state.terrain.map(type => type + 1)
+	for (const site of state.sites) {
+		site.found[player] = true
+		remember(site, player)
+	}
+}
+
+export const knowsLand = (state, player, cell) => state.players[player].mods.sight || !!state.players[player].known[cell]
+export const knowsSite = (site, player) => site.found[player] || site.seen[player]
 
 // What a player last saw at a forward position. They keep seeing that until they come back
 export function remember({memory, owner, kind, status, hp, aim}, player) {
@@ -68,6 +111,7 @@ export function remember({memory, owner, kind, status, hp, aim}, player) {
 export function updateVision(state) {
 	for (const player of [0, 1]) {
 		const list = viewers(state, player)
+		const own = list.filter(v => !v.lent)
 		for (const unit of state.units) {
 			unit.seen[player] = unit.owner === player || seesUnit(state, list, unit)
 		}
@@ -79,8 +123,8 @@ export function updateVision(state) {
 			flight.spotted ||= flight.owner !== player && planeSight(flight) > 0 && seesGround(list, flight.x, flight.z)
 		}
 		for (const site of state.sites) {
-			site.found[player] ||= site.seen[player]
-			if (site.seen[player]) {
+			if (site.owner === player || seesGround(own, site.x, site.z)) {
+				site.found[player] = true
 				remember(site, player)
 			}
 		}

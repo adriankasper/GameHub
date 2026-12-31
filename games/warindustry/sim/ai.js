@@ -2,6 +2,7 @@
 // What makes the difficulties different is in data.js
 import {AI, FACTORY, HQ, HQ_X, MACHINES, SETTINGS, STRUCTURES, VEHICLES} from '../data.js'
 import {cellAt} from './grid.js'
+import {knowsLand, knowsSite} from './vision.js'
 import {gap} from './combat.js'
 import {bomberTime, flightPath} from './flights.js'
 import {findWrecks, workshops} from './salvage.js'
@@ -110,7 +111,7 @@ function wantedSite(state, player, ai, level, enemies) {
 		return {site: damaged, kind: damaged.kind}
 	}
 	const kind = due(level.sites, state.time)[mine.length]
-	const free = state.sites.filter(s => s.found[player] && s.owner !== player && !ai.enemySites.includes(s.id) && calm(s))
+	const free = state.sites.filter(s => knowsSite(s, player) && s.owner !== player && !ai.enemySites.includes(s.id) && calm(s))
 	// The centre earns more, so it's worth a longer way
 	const far = s => gap(s, state.hqs[player]) - (s.centre ? level.centre : 0)
 	const site = free.reduce((best, s) => !best || far(s) < far(best) ? s : best, null)
@@ -224,10 +225,9 @@ function manage(state, player, ai, level, enemies, danger, act) {
 
 // Jeeps look for positions. Returns the ones that are busy with it
 function scout(state, player, ai, level, act) {
-	const {known} = state.players[player]
 	const side = player ? -1 : 1
 	const spots = LOOKOUTS.slice(0, level.lookouts).map(([x, z], i) => ({i, x: x * side, z: z * side}))
-	const open = spots.filter(s => !known[cellAt(s.x, s.z)])
+	const open = spots.filter(s => !knowsLand(state, player, cellAt(s.x, s.z)))
 	const jeeps = state.units.filter(u => u.owner === player && u.type === 'jeep')
 	ai.scouts = ai.scouts.filter(s => jeeps.some(u => u.id === s.id && u.order) && open.some(o => o.i === s.spot))
 	for (const jeep of jeeps) {
@@ -287,7 +287,7 @@ function survey(state, player, ai, level, enemies, act) {
 		const {x, z} = nearest(armed, home)
 		ai.contact = {x, z}
 	}
-	const {ready, known} = state.players[player]
+	const {ready} = state.players[player]
 	const plane = ready.find(r => r.type === 'recon')
 	if (!plane || state.time < ai.nextFlight) {
 		return
@@ -297,7 +297,7 @@ function survey(state, player, ai, level, enemies, act) {
 	// The HQ shoots at planes as well
 	const turrets = [...held.filter(s => ai.turrets.includes(s.id)), state.hqs[1 - player]]
 	const squad = state.units.filter(u => ai.squad.includes(u.id))
-	const missed = LOOKOUTS.map(([x, z], i) => ({i, x: x * side, z: z * side})).filter(s => ai.tries[s.i] >= TRIES && !known[cellAt(s.x, s.z)])
+	const missed = LOOKOUTS.map(([x, z], i) => ({i, x: x * side, z: z * side})).filter(s => ai.tries[s.i] >= TRIES && !knowsLand(state, player, cellAt(s.x, s.z)))
 	const goals = [squad.length && nearest([...held, state.hqs[1 - player]], middle(squad)), missed[0], ai.contact, nearest(held, home), state.hqs[1 - player]]
 	for (const goal of goals.filter(Boolean)) {
 		// As near as it gets without crossing a turret on the way

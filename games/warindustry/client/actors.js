@@ -5,7 +5,7 @@ import {footprint, isWorking} from '../sim/factory.js'
 import {fullHealth} from '../sim/sites.js'
 import {THREE, factoryToWorld} from './scene.js'
 import {createSmoke} from './smoke.js'
-import {ENEMY, LAMPS, MINE, assembly, machineModel, model, shade, tint, wreckModel} from './models.js'
+import {ENEMY, LAMPS, MINE, WINDOWS, assembly, machineModel, model, shade, tint, wreckModel} from './models.js'
 
 const ORDER_COLOURS = {move: 0x7ee08a, attack: 0xff6b5e, focus: 0xff6b5e, bombard: 0xffa53d, defend: 0x6bb6ff, retreat: 0xf5e36b, supply: 0xd9b36b, collect: 0xd9b36b, unload: 0xd9b36b, rally: 0x9fe6ff}
 // With more vehicles selected, only the artillery still shows its range
@@ -18,6 +18,13 @@ const SALVAGE = 0xd9b36b
 const CENTRE = 0xffd94a
 // Steps between light and shadow, so vehicles fade when they drive into a forest
 const SHADES = 8
+// Below these shares of its health something smokes, and then burns
+const SMOKES = 0.5
+const BURNS = 0.25
+const DUST = 0xa8926a
+const FIRE = 0xff8a1f
+// Health bars stay above cranes and masts
+const TALL = {works: 7.6, radio: 9.9}
 const SIZES = {hq: HQ.radius + 1, site: 4}
 
 export function createActors({scene, camera}, side) {
@@ -32,7 +39,25 @@ export function createActors({scene, camera}, side) {
 	const barShape = new THREE.PlaneGeometry(1, 1)
 	const flash = new THREE.SphereGeometry(1, 12, 8)
 	const cross = new THREE.ShapeGeometry(new THREE.Shape([[-1, -0.3], [-0.3, -0.3], [-0.3, -1], [0.3, -1], [0.3, -0.3], [1, -0.3], [1, 0.3], [0.3, 0.3], [0.3, 1], [-0.3, 1], [-0.3, 0.3], [-1, 0.3]].map(p => new THREE.Vector2(...p))))
-	const shared = [flash, cross]
+	// Fire from a barrel along z: one long flame and short ones to the sides
+	const flame = new THREE.BufferGeometry()
+	{
+		const corners = []
+		const spike = (length, wide, turn, tilt) => {
+			const g = new THREE.ConeGeometry(wide, length, 4).translate(0, length / 2, 0).rotateX(tilt).rotateZ(turn).toNonIndexed()
+			corners.push(...g.attributes.position.array)
+			g.dispose()
+		}
+		spike(1.5, 0.22, 0, Math.PI / 2)
+		for (let i = 0; i < 5; i++) {
+			spike(0.75, 0.13, i * Math.PI * 0.4, 0.75)
+		}
+		flame.setAttribute('position', new THREE.Float32BufferAttribute(corners, 3))
+	}
+	// Shells and bombs fly nose first
+	const shell = new THREE.CapsuleGeometry(0.16, 0.5, 3, 8).rotateX(Math.PI / 2)
+	const shellPaint = new THREE.MeshLambertMaterial({color: 0x3a3d36})
+	const shared = [flash, cross, flame]
 	const smoke = createSmoke(scene)
 	let clock = 0
 	let ghost = null
@@ -155,11 +180,12 @@ export function createActors({scene, camera}, side) {
 	}
 
 	function addActor(key, look, {mine, size, height, two, small, marks = true, build = () => model(look, mine)}) {
-		const {group, turret} = build()
+		const {group, turret, moves = [], muzzles = []} = build()
 		const root = new THREE.Group()
 		root.add(group)
 		scene.add(root)
-		const actor = {root, body: group, turret, look, height: height ?? 3.4, fresh: true, goal: {x: 0, z: 0, y: 0, rot: 0, aim: 0}}
+		const state = {dt: 0, time: Math.random() * 60, roll: 0, left: 0, right: 0, steer: 0, raise: 0, lift: 0, kicks: [0, 0], spin: 0, turned: 0, busy: 0, work: Math.random() * 60, progress: 0.5, pace: 0}
+		const actor = {root, body: group, turret, moves, muzzles, state, shots: 0, look, height: height ?? 3.4, fresh: true, goal: {x: 0, z: 0, y: 0, rot: 0, aim: 0}}
 		if (marks) {
 			addMarks(actor, size, mine, two, small)
 		}
@@ -266,12 +292,16 @@ export function createActors({scene, camera}, side) {
 			actor.repairing = mine && u.repairing
 			actor.hidden = !!u.hidden
 			actor.radius = def.radius
+			actor.health = u.hp / def.hp
 		}
 		for (const h of view.hqs) {
 			const mine = h.owner === home
 			const actor = ensure(h.id, 'hq', {mine, size: SIZES.hq, height: 11}, alive)
-			Object.assign(actor.goal, {x: h.x, z: h.z, rot: h.owner ? -Math.PI / 2 : Math.PI / 2, aim: h.aim ?? 0})
+			// A gun that hasn't been used yet points at the battlefield
+			const ahead = h.owner ? -Math.PI / 2 : Math.PI / 2
+			Object.assign(actor.goal, {x: h.x, z: h.z, rot: ahead, aim: h.aim || ahead})
 			setBar(actor, (h.hp ?? HQ.hp) / HQ.hp, h.seen)
+			actor.health = h.seen ? h.hp / HQ.hp : 1
 			actor.ring.visible = selection.has(h.id)
 			showRanges(actor, selection.has(h.id) ? [...weaponRings(HQ.weapon, mine ? 0xffffff : 0xff6b5e), [RULES.repair.range + HQ.radius, REPAIR, false]] : [])
 			if (actor.seen !== h.seen) {
@@ -289,26 +319,32 @@ export function createActors({scene, camera}, side) {
 		for (const s of view.sites) {
 			const look = !s.kind ? 'pad' : s.status === 'active' ? s.kind : 'works'
 			const mine = s.side === 'mine'
+			const def = STRUCTURES[look]
 			// How far the enemy is with building isn't known
 			const progress = look === 'works' ? s.progress : undefined
-			const actor = ensure(s.id, look, {mine, size: SIZES.site, height: 6, two: progress !== undefined && BUILDING}, alive)
-			Object.assign(actor.goal, {x: s.x, z: s.z, rot: 0, aim: s.aim ?? 0})
+			const actor = ensure(s.id, look, {mine, size: SIZES.site, height: TALL[look] ?? 6, two: progress !== undefined && BUILDING}, alive)
+			// The front is always on the side of the one who looks
+			Object.assign(actor.goal, {x: s.x, z: s.z, rot: side === 1 ? Math.PI : 0, aim: s.aim ?? 0})
 			setBar(actor, s.kind ? s.hp / fullHealth(s) : 1, look === 'works')
 			if (actor.second) {
 				fillBar(actor, actor.second, progress ?? 0)
 			}
+			// Out of sight it is only a memory, so nothing moves there
+			actor.still = !s.seen
+			actor.health = s.seen && s.kind ? s.hp / fullHealth(s) : 1
+			actor.state.progress = progress ?? 0.5
+			actor.busy = look === 'works' ? s.status === 'building' : look === 'depot' && s.seen && view.units.some(u => u.owner === s.owner && Math.hypot(u.x - s.x, u.z - s.z) < RULES.repair.range + def.radius)
 			actor.ring.visible = true
 			actor.ring.material.color.set(mine ? MINE : s.side === 'enemy' ? ENEMY : s.centre ? CENTRE : s.seen ? 0xffffff : 0x9aa294)
 			actor.ring.material.opacity = selection.has(s.id) ? 1 : 0.45
-			const def = STRUCTURES[look]
 			showRanges(actor, !selection.has(s.id) || !def ? [] :
 				look === 'depot' ? [[RULES.repair.range + def.radius, REPAIR, true]] : weaponRings(def.weapon, mine ? 0xffffff : 0xff6b5e))
 		}
 		for (const s of view.shells) {
 			alive.add(s.id)
 			if (!actors.has(s.id)) {
-				const root = new THREE.Mesh(flash, new THREE.MeshBasicMaterial({color: 0x1a1a1a}))
-				root.scale.setScalar(0.45)
+				const root = new THREE.Mesh(shell, shellPaint)
+				root.scale.setScalar(1.5)
 				scene.add(root)
 				actors.set(s.id, {root, look: 'shell', fresh: true, goal: {}})
 			}
@@ -327,7 +363,8 @@ export function createActors({scene, camera}, side) {
 		for (const w of view.wrecks) {
 			const key = `w${w.id}`
 			const useful = w.left !== undefined
-			const actor = ensure(key, w.type, {mine: true, marks: useful, size: VEHICLES[w.type].radius ?? 3, height: 2.6, small: true, build: () => wreckModel(w.type, wreckPaint)}, alive)
+			// After the match even the enemy's wrecks have a timer, so they are drawn anew
+			const actor = ensure(key, `wreck ${w.type} ${useful}`, {mine: true, marks: useful, size: VEHICLES[w.type].radius ?? 3, height: 2.6, small: true, build: () => wreckModel(w.type, wreckPaint)}, alive)
 			actor.body.rotation.z = 0.12
 			if (useful) {
 				actor.ring.visible = true
@@ -357,7 +394,7 @@ export function createActors({scene, camera}, side) {
 				const root = new THREE.Group()
 				root.add(body)
 				scene.add(root)
-				const actor = {root, body, look: m.type, fresh: true, height: 7, goal: {rot: 0}}
+				const actor = {root, body, look: m.type, fresh: true, height: 7, goal: {rot: body.rotation.y}}
 				addMarks(actor, Math.max(w, h) * 1.5, true)
 				actors.set(m.id, actor)
 			}
@@ -368,6 +405,9 @@ export function createActors({scene, camera}, side) {
 			Object.assign(actor, {parts: actor.body.userData, working})
 			if (actor.parts.lamp) {
 				actor.parts.lamp.material = LAMPS[working ? 'working' : m.built < 1 ? 'idle' : m.waiting || m.paused ? 'waiting' : !m.on || m.queue.length ? 'stopped' : 'idle']
+			}
+			if (actor.parts.windows) {
+				actor.parts.windows.material = WINDOWS[working ? 'on' : 'off']
 			}
 			showWork(actor, m, owner === home, h * FACTORY.cell, w * FACTORY.cell)
 			// An idle machine has nothing to show
@@ -388,30 +428,170 @@ export function createActors({scene, camera}, side) {
 		effects.push({object, life, age: 0, update})
 	}
 
+	function nearest([x, z], wanted, best = 5) {
+		let found = null
+		for (const a of actors.values()) {
+			const far = wanted(a) ? Math.hypot(a.root.position.x - x, a.root.position.z - z) : best
+			if (far < best) {
+				[found, best] = [a, far]
+			}
+		}
+		return found
+	}
+
+	// Where a shot ends: at the wall of a building, not in the middle of it
+	function surface([x, z], high, from) {
+		const at = new THREE.Vector3(x, high, z)
+		const building = from && high < 2 && nearest([x, z], a => a.look === 'hq' || a.look in STRUCTURES || a.look === 'works', 0.5)
+		if (building) {
+			const away = Math.hypot(from[0] - x, from[1] - z) || 1
+			const r = building.look === 'hq' ? 4.6 : 2.4
+			at.set(x + (from[0] - x) / away * r, building.look === 'hq' ? 2.4 : 1.3, z + (from[1] - z) / away * r)
+		}
+		return at
+	}
+
+	// The gun that fired jumps back and smokes. Returns the end of its barrel
+	function recoil({from, to, by, heavy, high}) {
+		const actor = nearest(from, a => a.look === by && a.muzzles?.length)
+		if (!actor) {
+			return null
+		}
+		const {state, muzzles} = actor
+		const n = actor.shots++ % muzzles.length
+		const at = muzzles[n].getWorldPosition(new THREE.Vector3())
+		if (to && high) {
+			// Guns point up at planes, and come down a moment later
+			actor.lift = Math.min(1.35, Math.atan2(high - at.y, Math.hypot(to[0] - at.x, to[1] - at.z)))
+			actor.liftUntil = clock + 1.2
+			state.lift = actor.lift
+			actor.moves.forEach(move => move(state))
+			muzzles[n].getWorldPosition(at)
+		}
+		state.kicks[n] = 1
+		state.spin = 1
+		if (heavy) {
+			const ahead = muzzles[n].getWorldDirection(new THREE.Vector3())
+			for (let i = 0; i < (by === 'artillery' ? 7 : 3); i++) {
+				const fast = 2 + Math.random() * 4
+				smoke.puff(at.x, at.y, at.z, by === 'artillery' ? 0.45 : 0.24, 0.55, {life: 0.4 + Math.random() * 0.5, speed: [ahead.x * fast + Math.random() - 0.5, ahead.y * fast + 0.6, ahead.z * fast + Math.random() - 0.5]})
+			}
+		}
+		return muzzles[n]
+	}
+
+	// Wheels and tracks follow the way the model really moved, guns and buildings live on their own
+	function bringToLife(actor, moved, turned, dt) {
+		const {state} = actor
+		const calm = Math.min(1, dt * 5)
+		state.dt = dt
+		state.time += dt
+		state.kicks = state.kicks.map(k => Math.max(0, k - dt * 5 * (0.25 + k)))
+		state.spin = Math.max(0, state.spin - dt * 0.7)
+		state.turned += state.spin * dt * 26
+		state.lift += ((clock < actor.liftUntil ? actor.lift : 0) - state.lift) * Math.min(1, dt * 14)
+		state.busy += ((actor.busy ? 1 : 0) - state.busy) * Math.min(1, dt * 2.5)
+		state.work += dt * state.busy
+		if (actor.radius) {
+			state.roll += moved
+			state.left += moved - turned * 1.15
+			state.right += moved + turned * 1.15
+			const speed = Math.abs(moved) / dt
+			state.steer += (clamp(turned / dt * 0.8, -1, 1) - state.steer) * calm
+			state.raise += ((speed > 0.4 ? 0 : 1) - state.raise) * Math.min(1, dt * 2.5)
+			actor.dustIn = (actor.dustIn ?? 0) - dt
+			if (speed > 3 && actor.dustIn <= 0 && smoke.busy() < 0.5) {
+				actor.dustIn = 0.13
+				const {x, z} = actor.root.position
+				const [sin, cos] = [Math.sin(actor.body.rotation.y), Math.cos(actor.body.rotation.y)]
+				const side = Math.random() < 0.5 ? -1 : 1
+				smoke.puff(x - sin * 1.6 + cos * side, 0.3, z - cos * 1.6 - sin * side, 0.3, 0, {tint: DUST, life: 0.7, speed: [-sin * 0.8, 0.7, -cos * 0.8]})
+			}
+		}
+		actor.moves.forEach(move => move(state))
+	}
+
+	// Smoke from badly damaged things, and flames shortly before the end
+	function showDamage(actor, dt) {
+		actor.burnIn = (actor.burnIn ?? 0) - dt
+		if (actor.burnIn > 0 || smoke.busy() > 0.75) {
+			return
+		}
+		actor.burnIn = (actor.radius ? 0.14 : 0.07) * (0.7 + Math.random() * 0.6)
+		const large = !actor.radius
+		const wide = 0.7
+		// Always from the same spot of a building, so it looks like a column
+		const off = large ? actor.look === 'hq' ? 2.6 : 1.2 : 0
+		const [x, z] = [actor.root.position.x + off + (Math.random() - 0.5) * wide, actor.root.position.z + off + (Math.random() - 0.5) * wide]
+		const y = large ? actor.look === 'hq' ? 4.4 : 2 : 1.4
+		smoke.puff(x, y, z, large ? 0.8 : 0.42, 0.08 + Math.random() * 0.1, {life: large ? 2.2 : 1.4})
+		if (actor.health < BURNS) {
+			smoke.puff(x, y - 0.2, z, large ? 0.6 : 0.34, 0, {tint: FIRE, life: 0.45, speed: [0, 2, 0]})
+		}
+	}
+
 	function play(event) {
 		if (event.type === 'boom') {
 			const ball = new THREE.Mesh(flash, new THREE.MeshBasicMaterial({color: 0xffb347, transparent: true, depthWrite: false}))
 			ball.position.set(event.x, 0.8, event.z)
 			ball.renderOrder = 9
-			addEffect(ball, 0.55, k => {
-				ball.scale.setScalar(event.size * (0.3 + 0.7 * Math.sqrt(k)))
+			addEffect(ball, 0.3, k => {
+				ball.scale.setScalar(event.size * (0.3 + 0.45 * Math.sqrt(k)))
 				ball.material.opacity = 0.9 * (1 - k)
 				ball.material.color.setRGB(1, 0.7 - k * 0.45, 0.28 * (1 - k))
 			})
+			// Bits fly around, dust and smoke stay for a moment
+			const {x, z, size} = event
+			for (let i = 0; i < size * 3; i++) {
+				const [a, far] = [Math.random() * 6.3, 2 + Math.random() * size * 1.6]
+				smoke.puff(x, 0.8, z, 0.1 + Math.random() * 0.05 * size, 0.06 + Math.random() * 0.1, {life: 1.1, falls: true, speed: [Math.cos(a) * far, 5 + Math.random() * size * 1.2, Math.sin(a) * far]})
+			}
+			for (let i = 0; i < size * 4; i++) {
+				const a = Math.random() * 6.3
+				const out = Math.random() * size * 0.45
+				smoke.puff(x + Math.cos(a) * out, 0.5 + Math.random() * size * 0.3, z + Math.sin(a) * out, size * 0.17, 0, {tint: i % 3 ? FIRE : 0xffc94d, life: 0.35 + Math.random() * 0.4, speed: [Math.cos(a) * size * 0.6, 1 + Math.random() * size, Math.sin(a) * size * 0.6]})
+			}
+			for (let i = 0; i < size * 1.5; i++) {
+				const a = Math.random() * 6.3
+				smoke.puff(x + Math.cos(a) * size * 0.3, 0.6, z + Math.sin(a) * size * 0.3, size * 0.28, 0.12 + Math.random() * 0.2, {life: 1.4 + Math.random(), speed: [Math.cos(a) * size * 0.35, 1.5 + Math.random() * 2, Math.sin(a) * size * 0.35]})
+			}
 		} else if (event.type === 'shot') {
 			// Shots at planes go up
 			const {from, to, heavy, high = 1.2} = event
+			const muzzle = from && recoil(event)
+			const start = from && (muzzle?.getWorldPosition(new THREE.Vector3()) ?? new THREE.Vector3(from[0], 1.7, from[1]))
+			const hit = to && surface(to, high, from)
 			if (from && to) {
-				const line = new THREE.Line(new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(from[0], 1.7, from[1]), new THREE.Vector3(to[0], high, to[1])]),
+				const line = new THREE.Line(new THREE.BufferGeometry().setFromPoints([start, hit]),
 					new THREE.LineBasicMaterial({color: heavy ? 0xffd98a : 0xfff3b8, transparent: true, depthTest: false}))
 				line.renderOrder = 9
 				addEffect(line, heavy ? 0.16 : 0.08, k => line.material.opacity = 1 - k)
 			}
-			for (const [at, size] of [[from, heavy ? 0.9 : 0.45], [to, heavy ? 1.1 : 0.4]]) {
-				if (at) {
-					const spark = new THREE.Mesh(flash, new THREE.MeshBasicMaterial({color: 0xffe08a, transparent: true}))
-					spark.position.set(at[0], at === to && high > 1.5 ? high : 1.5, at[1])
-					addEffect(spark, 0.14, k => spark.scale.setScalar(size * (1 - k * 0.6)))
+			if (from) {
+				const fire = new THREE.Mesh(flame, new THREE.MeshBasicMaterial({color: 0xffd668, transparent: true, opacity: 0.95, depthWrite: false}))
+				const roll = Math.random() * 6
+				addEffect(fire, 0.1, k => {
+					// Stays at the barrel, which jumps back
+					fire.position.copy(muzzle?.getWorldPosition(new THREE.Vector3()) ?? start)
+					if (muzzle) {
+						muzzle.getWorldQuaternion(fire.quaternion)
+					} else if (hit) {
+						fire.lookAt(hit)
+					}
+					fire.rotateZ(roll)
+					fire.scale.setScalar((heavy ? 1.6 : 0.7) * (1 - k * 0.5))
+				})
+			}
+			if (to) {
+				const spark = new THREE.Mesh(flash, new THREE.MeshBasicMaterial({color: 0xffe08a, transparent: true, opacity: 0.9}))
+				spark.position.copy(hit)
+				addEffect(spark, 0.12, k => spark.scale.setScalar((heavy ? 0.7 : 0.25) * (1 - k * 0.6)))
+				for (let i = 0; i < (heavy ? 7 : 2); i++) {
+					const fast = () => (Math.random() - 0.5) * (heavy ? 9 : 5)
+					smoke.puff(hit.x, hit.y, hit.z, heavy ? 0.09 : 0.06, 0, {tint: 0xffc04a, life: 0.5, falls: true, speed: [fast(), 2 + Math.random() * 4, fast()]})
+				}
+				if (heavy) {
+					smoke.puff(hit.x, hit.y, hit.z, 0.7, 0.3, {life: 0.9, speed: [0.3, 1.6, 0]})
 				}
 			}
 		}
@@ -443,15 +623,11 @@ export function createActors({scene, camera}, side) {
 		if (actor.assembly) {
 			actor.shown += (actor.progress - actor.shown) * Math.min(1, dt * 5)
 			actor.assembly.show(actor.shown)
+			actor.assembly.work(actor.phase ?? 0, actor.pace ?? 0)
 		}
 		actor.pace = (actor.pace ?? 0) + ((actor.working ? 1 : 0) - (actor.pace ?? 0)) * Math.min(1, dt * 3)
-		actor.phase = (actor.phase ?? Math.random() * 6) + dt * 4 * actor.pace
-		for (const {object, speed} of parts.spins) {
-			object.rotation.y += speed * actor.pace * dt
-		}
-		for (const {object, height, y} of parts.pumps) {
-			object.position.y = y + Math.sin(actor.phase) * height
-		}
+		actor.phase = (actor.phase ?? Math.random() * 6) + dt * actor.pace
+		parts.moves.forEach(move => move({work: actor.phase, pace: actor.pace, time: clock, dt}))
 		for (const spot of actor.working ? parts.smoke : []) {
 			spot.wait = (spot.wait ?? Math.random() * 0.4) - dt
 			if (spot.wait <= 0) {
@@ -561,10 +737,16 @@ export function createActors({scene, camera}, side) {
 				if (actor.hidden !== undefined) {
 					showShade(actor, actor.fresh ? 1 : dt * 3)
 				}
+				const isNew = actor.fresh
 				actor.fresh = false
+				const before = root.position.clone()
+				const facing = body?.rotation.y
 				root.position.x += (goal.x - root.position.x) * step
 				root.position.z += (goal.z - root.position.z) * step
 				root.position.y += ((goal.y ?? 0) - root.position.y) * step
+				if (actor.look === 'shell' && !isNew) {
+					root.lookAt(root.position.x * 2 - before.x, root.position.y * 2 - before.y, root.position.z * 2 - before.z)
+				}
 				if (body) {
 					const turn = angleTo(body.rotation.y, goal.rot)
 					body.rotation.y += turn * step
@@ -579,6 +761,14 @@ export function createActors({scene, camera}, side) {
 					if (turret) {
 						actor.aim = (actor.aim ?? goal.aim) + angleTo(actor.aim ?? goal.aim, goal.aim) * step
 						turret.rotation.y = actor.aim - body.rotation.y
+					}
+				}
+				if (actor.moves && !actor.still && dt > 0) {
+					const [sin, cos] = [Math.sin(body.rotation.y), Math.cos(body.rotation.y)]
+					const moved = isNew ? 0 : (root.position.x - before.x) * sin + (root.position.z - before.z) * cos
+					bringToLife(actor, moved, isNew ? 0 : body.rotation.y - facing, dt)
+					if (actor.health < SMOKES) {
+						showDamage(actor, dt)
 					}
 				}
 				actor.bar?.quaternion.copy(camera.quaternion)

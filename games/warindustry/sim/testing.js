@@ -7,13 +7,13 @@ import {clearSite} from './combat.js'
 import {launch} from './flights.js'
 import {nearestFree} from './path.js'
 import {createUnit} from './units.js'
-import {explore, updateVision, viewers} from './vision.js'
+import {explore, exploreAll, updateVision, viewers} from './vision.js'
 
 // More would only make the match stutter
 const MOST_UNITS = 300
 const MOST_GIFT = 1e6
 // Only for the own side, or for a computer opponent as well
-const PERSONAL = ['mod', 'rate', 'give', 'heal']
+const PERSONAL = ['mod', 'rate', 'give', 'heal', 'explore']
 
 const isPlayer = player => player === 0 || player === 1
 const isPoint = (x, z) => Number.isFinite(x) && Number.isFinite(z)
@@ -42,6 +42,11 @@ const DO = {
 			state.hqs[player].hp = HQ.hp
 			state.units.filter(u => u.owner === player).forEach(u => u.hp = VEHICLES[u.type].hp)
 			state.sites.filter(s => s.owner === player).forEach(s => s.hp = STRUCTURES[s.kind].hp * (s.status === 'active' ? 1 : UNFINISHED.hp))
+		}
+	},
+	explore(state, {player}) {
+		if (isPlayer(player)) {
+			exploreAll(state, player)
 		}
 	},
 	// Planes fly to that place, everything else appears there

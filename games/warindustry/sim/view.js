@@ -6,7 +6,7 @@ import {height} from './flights.js'
 import {chooser} from './index.js'
 import {cellAt} from './grid.js'
 import {countRows, packRows, pickRoads, pickRows} from './land.js'
-import {planeSight, seemsHidden, seesGround, viewers} from './vision.js'
+import {knowsLand, knowsSite, planeSight, seemsHidden, seesGround, viewers} from './vision.js'
 
 // How many views each person got per match, and how much land they knew in the last one. Not part of the match itself, so it's kept outside the state.
 // Counting views instead of using the clock means uneven browser timers can't skip the same rows forever
@@ -54,6 +54,10 @@ function siteView(state, site, player, reveal) {
 	}
 }
 
+// Everyone knows where the HQs are, but not how they are doing or where their gun points
+const hqView = ({id, owner, x, z, hp, aim}, seen) =>
+	({id, owner, x, z, seen, hp: seen ? Math.max(0, Math.ceil(hp)) : null, aim: seen ? short(aim) : null})
+
 function shellView(shell) {
 	const k = shell.t / shell.time
 	return {
@@ -93,14 +97,13 @@ const wreckView = ({id, type, owner, x, z, rot, loot, left}, full) =>
 // Both sides at once: both armies and factories, and all land that either player has seen.
 // Sites are described from the first player's side, so mine and enemy tell the two apart
 function spectatorView(state, shared, person) {
-	const [a, b] = state.players
 	const eyes = [viewers(state, 0), viewers(state, 1)]
-	const known = state.terrain.map((type, i) => state.winner !== null || a.known[i] || b.known[i] ? type + 1 : 0)
+	const known = state.terrain.map((type, i) => state.winner !== null || knowsLand(state, 0, i) || knowsLand(state, 1, i) ? type + 1 : 0)
 	return {
 		...shared,
-		hqs: state.hqs.map(h => ({id: h.id, owner: h.owner, x: h.x, z: h.z, seen: true, hp: Math.max(0, Math.ceil(h.hp))})),
+		hqs: state.hqs.map(h => hqView(h, true)),
 		units: state.units.map(u => unitView(state, u, eyes[1 - u.owner])),
-		sites: state.sites.filter(s => s.found[0] || s.found[1]).map(s => siteView(state, s, 0, true)),
+		sites: state.sites.filter(s => knowsSite(s, 0) || knowsSite(s, 1)).map(s => siteView(state, s, 0, true)),
 		shells: state.shells.map(s => ({...shellView(s), mine: s.owner === 0})),
 		flights: state.flights.map(f => flightView(f, true)),
 		wrecks: state.wrecks.map(w => wreckView(w, true)),
@@ -119,7 +122,7 @@ export function view(state, playerId) {
 		// Who sets up the match, as long as it waits for that
 		choosing: state.choosing, chooser: chooser(state), settings: state.settings, ai: state.ai?.level ?? null,
 		// The menu of the testing mode shows and changes both sides
-		testing: state.settings?.testing ? {pace: state.pace, computer: !!state.ai && !state.ai.off, players: state.players.map(({mods, income, speed}) => ({mods, income, speed}))} : null,
+		testing: state.settings?.testing ? {pace: state.pace, computer: !!state.ai && !state.ai.off, players: state.players.map(({mods, income, speed, known}) => ({mods, income, speed, explored: known.every(Boolean)}))} : null,
 		// Once it's over there is nothing left to hide
 		stats: over ? state.players.map(p => p.stats) : null,
 		// It no longer changes and is big, so not in every view
@@ -134,14 +137,14 @@ export function view(state, playerId) {
 	const visible = (x, z) => over || seesGround(eyes, x, z)
 	return {
 		...shared,
-		hqs: state.hqs.map(h => ({id: h.id, owner: h.owner, x: h.x, z: h.z, seen: over || h.seen[player], hp: over || h.seen[player] ? Math.max(0, Math.ceil(h.hp)) : null})),
+		hqs: state.hqs.map(h => hqView(h, over || h.seen[player])),
 		units: state.units.filter(u => over || u.seen[player]).map(u => unitView(state, u, u.owner === player ? foes : over ? eyes : null)),
-		sites: state.sites.filter(s => over || s.found[player]).map(s => siteView(state, s, player, over)),
+		sites: state.sites.filter(s => over || knowsSite(s, player)).map(s => siteView(state, s, player, over)),
 		shells: state.shells.map(s => ({...shellView(s), mine: s.owner === player})).filter(s => s.mine || visible(s.x, s.z)),
 		flights: state.flights.filter(f => f.owner === player || visible(f.x, f.z)).map(f => flightView(f, f.owner === player)),
 		// Known wherever the land is explored, even with nobody there to look
-		wrecks: state.wrecks.filter(w => over || state.players[player].known[cellAt(w.x, w.z)]).map(w => wreckView(w, over || w.owner === player)),
-		...landView(state, over ? state.terrain.map(type => type + 1) : state.players[player].known, person),
+		wrecks: state.wrecks.filter(w => over || knowsLand(state, player, cellAt(w.x, w.z))).map(w => wreckView(w, over || w.owner === player)),
+		...landView(state, over || state.players[player].mods.sight ? state.terrain.map(type => type + 1) : state.players[player].known, person),
 		events: state.players[player].events,
 		me: factoryView(state, player),
 		...(over ? {factories: [factoryView(state, 0), factoryView(state, 1)]} : {})

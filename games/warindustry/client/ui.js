@@ -17,7 +17,7 @@ const ABOUT = {
 	extractor: d => `+${d.income}/s`,
 	storage: d => `+${d.storage} space`,
 	pool: d => `+${d.army} army`,
-	light: () => 'Jeeps, trucks',
+	light: () => 'Scouts, trucks',
 	heavy: () => 'Tanks, artillery',
 	aircraft: () => 'Planes',
 	turret: () => 'Shoots enemies nearby and planes above',
@@ -25,7 +25,7 @@ const ABOUT = {
 	depot: () => 'Deploy vehicles from here. Repairs vehicles nearby'
 }
 const VEHICLE_TIPS = {
-	jeep: 'Fast scout, weak against armour. Turns wrecks of your vehicles into a supply truck',
+	jeep: 'Fast, weak against armour. Turns wrecks of your vehicles into a supply truck',
 	truck: 'Builds and repairs forward positions, or brings its supplies back',
 	tank: 'Strong all-rounder. Keep them apart when bombers are around',
 	artillery: 'Outranges everything, but slow and nearly blind',
@@ -61,11 +61,11 @@ const HELP = `
 		<li>Every finished forward position earns <b>+${RULES.positionIncome}/s</b> per 100 materials its building costs, without power. The one in the centre of the map earns <b>+${RULES.centreBonus}/s</b> more. Each further extractor costs ${MACHINES.extractor.costStep} more than the last.</li>
 		<li>With a <b>rally point</b>, finished vehicles drive there on their own, fight what they meet and hold the place. <b>Repeat</b> keeps a factory making what is in its queue.</li>
 		<li>Up to ${SETTINGS.army.start} vehicles can be on the battlefield. A <b>motor pool</b> adds ${MACHINES.pool.army}. Of each kind a few more can wait to be deployed: factories skip a kind that is fully stocked. <b>Self-destruct</b> vehicles to make room for better ones.</li>
-		<li><b>Forests</b> hide vehicles until an enemy almost touches them. Firing gives them away, so use silent mode for ambushes. Your vehicles look <b>darker</b> while no enemy you know of can see them there.</li>
+		<li><b>Forests</b> hide vehicles until an enemy almost touches them, but only where enough trees stand together to cover the whole vehicle. Firing gives them away, so use silent mode for ambushes. Your vehicles look <b>darker</b> while no enemy you know of can see them there.</li>
 		<li><b>Artillery</b> outranges everything and flattens forests, but is nearly blind and slow.</li>
 		<li><b>Bombers</b> punish tanks that stand close together. <b>Recon planes</b> see even into forests. <b>Turrets</b> and the <b>HQ</b> shoot down every plane that comes within their range.</li>
 		<li>Out of sight, a forward position looks the way you last saw it. It may have changed since.</li>
-		<li>Vehicles the enemy destroys leave <b>wrecks</b> for ${RULES.wreckTime / 60} minutes. <b>G</b> sends jeeps to collect yours: ${VEHICLES.jeep.scrap} of them turn a jeep into a loaded supply truck.</li>
+		<li>Vehicles the enemy destroys leave <b>wrecks</b> for ${RULES.wreckTime / 60} minutes. <b>G</b> sends scouts to collect yours: ${VEHICLES.jeep.scrap} of them turn a scout into a loaded supply truck.</li>
 		<li><b>U</b> brings a truck's supplies back to the nearest HQ or depot, for ${VEHICLES.truck.cargo} materials. That can be more than you have room for. The truck is used up.</li>
 		<li>Vehicles are <b>repaired</b> near your HQ and depots. A supply truck repairs a damaged position.</li>
 	</ul>`
@@ -313,7 +313,7 @@ export function createUI(root, game, {leave, endGame}) {
 
 	// What a factory does on its own
 	function automation(m) {
-		const gather = canRally(m.type) ? button(`${symbol('rally')}Rally point`, {ui: 'tool', tool: {type: 'rally', machine: m.id}}, {on: !!m.rally || game.tool?.machine === m.id, title: `Finished ${m.type === 'light' ? 'jeeps' : 'vehicles'} deploy and drive there on their own`}) : ''
+		const gather = canRally(m.type) ? button(`${symbol('rally')}Rally point`, {ui: 'tool', tool: {type: 'rally', machine: m.id}}, {on: !!m.rally || game.tool?.machine === m.id, title: `Finished ${m.type === 'light' ? 'scouts' : 'vehicles'} deploy and drive there on their own`}) : ''
 		const clear = m.rally ? button('×', {type: 'rally', id: m.id}, {title: 'Remove the rally point'}) : ''
 		return `<div class="wi-chips">${gather}${clear}${button(`${symbol('repeat')}Repeat`, {type: 'repeat', id: m.id, on: !m.repeat}, {on: m.repeat, title: 'Finished vehicles go back into the queue'})}</div>`
 	}
@@ -388,7 +388,7 @@ export function createUI(root, game, {leave, endGame}) {
 			commands.push(order('bombard', 'Bombard', 'B', {on: game.tool?.order === 'bombard'}))
 		}
 		if (units.some(u => VEHICLES[u.type].scrap)) {
-			commands.push(order('collect', 'Collect wrecks', 'G', {on: units.some(u => u.order?.type === 'collect'), title: `Jeeps drive to the nearest wrecks of your vehicles. ${VEHICLES.jeep.scrap} turn a jeep into a loaded supply truck`}))
+			commands.push(order('collect', 'Collect wrecks', 'G', {on: units.some(u => u.order?.type === 'collect'), title: `Scouts drive to the nearest wrecks of your vehicles. ${VEHICLES.jeep.scrap} turn a scout into a loaded supply truck`}))
 		}
 		if (units.some(u => u.cargo)) {
 			commands.push(order('unload', 'Return supplies', 'U', {on: units.some(u => u.order?.type === 'unload'), title: `Drives to the nearest HQ or depot. You get ${VEHICLES.truck.cargo} materials, the truck is used up`}))

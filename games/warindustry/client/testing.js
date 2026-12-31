@@ -31,7 +31,9 @@ export function testMenu(game, {button, icon, safe}, {side, folded}) {
 	const once = [
 		row('Materials <input class="wi-amount" type="text" inputmode="numeric" aria-label="Amount of materials">', 'Gives or takes away this many', i => mayChange(i) ?
 			`<div>${button('−', {ui: 'give', player: i, sign: -1}, {title: `Take from: ${names[i]}`})}${button('+', {ui: 'give', player: i, sign: 1}, {title: `Give to: ${names[i]}`})}</div>` : '<small></small>'),
-		row('Repair', 'Everything back to full health', i => mayChange(i) ? button('All', change({do: 'heal', player: i})) : '<small></small>')
+		row('Repair', 'Everything back to full health', i => mayChange(i) ? button('All', change({do: 'heal', player: i})) : '<small></small>'),
+		row('Dense fog', 'Clears it from all land not explored yet. The light fog stays', i => players[i].explored ? '<small>Cleared</small>' :
+			mayChange(i) ? button('Clear', change({do: 'explore', player: i}), {title: `Clear the dense fog: ${names[i]}`}) : '<small></small>')
 	]
 	// In the colour of the side it's for
 	const picture = type => icon(type, side === view.side ? 'small' : 'small foe')

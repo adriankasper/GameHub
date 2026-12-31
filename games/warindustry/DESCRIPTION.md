@@ -34,7 +34,7 @@ All military units are vehicles or aircraft.
 
 | Unit | Characteristics | Role |
 |---|---|---|
-| Jeep with roof-mounted LMG | Fast movement, low damage | Reconnaissance, harassment and attacking weak targets |
+| Scout: a jeep with a roof-mounted LMG | Fast movement, low damage | Reconnaissance, harassment and attacking weak targets |
 | Tank | Slow movement, heavy damage | Main frontline combat vehicle |
 | Artillery | Very slow, extremely long attack range, limited vision | Long-range bombardment and destroying fortified positions |
 | Recon plane | Flies over a designated area | Reveals a large area for a while, including vehicles in forests |
@@ -134,9 +134,9 @@ Players control individual units or groups through commands rather than direct s
 ### Wreckage
 - A vehicle the enemy destroys, planes included, leaves a wreck for 4 minutes. A small bar shows its owner how much of that is left.
 - Wrecks can be seen wherever the land is explored, even out of sight. When one disappears, everyone who could see it knows at once.
-- Jeeps can be ordered to collect wrecks of their own side, never the enemy's. They drive to the chosen wreck or the nearest one, and then on to the next.
-- Two wrecks turn a jeep into a loaded supply truck. A second bar below its health shows how far it is.
-- Vehicles only collect when told to. If several jeeps are sent, only as many go as can become trucks.
+- Scouts can be ordered to collect wrecks of their own side, never the enemy's. They drive to the chosen wreck or the nearest one, and then on to the next.
+- Two wrecks turn a scout into a loaded supply truck. A second bar below its health shows how far it is.
+- Vehicles only collect when told to. If several scouts are sent, only as many go as can become trucks.
 - Vehicles that destroy themselves leave a wreck for 20 seconds that nobody can collect. Neither can planes that crash into water.
 
 ### Returning supplies
@@ -174,6 +174,7 @@ Each player has independent visibility.
 
 ### Forest concealment
 - Forests conceal vehicles even when the forest itself is visible.
+- A patch of trees has to be a little bigger than the vehicle to conceal it. Tanks need more trees than scouts.
 - Enemy vehicles inside forests are only detected at extremely close range.
 - Radar cannot reveal vehicles hidden inside forests.
 - Only very close-range detection and planes can reveal forest-hidden vehicles.
@@ -209,7 +210,7 @@ Factory building is one of the main gameplay mechanics.
 Different factories produce different types of vehicles.
 
 **Light vehicle factory**
-- Produces jeeps.
+- Produces scouts.
 - Produces supply trucks.
 
 **Heavy vehicle factory**
@@ -232,7 +233,7 @@ Different factories produce different types of vehicles.
 - Players choose which deployment point to send completed vehicles from.
 - Vehicles can be deployed from the main base or constructed vehicle depots.
 - Up to 40 vehicles per player can be on the battlefield, and 10 more with every motor pool. Those waiting to be deployed don't count towards that.
-- Of each kind only a few can wait to be deployed: 6 jeeps, 6 supply trucks, 6 tanks, 4 artillery, 3 recon planes and 3 bombers. Every motor pool adds 2 of each.
+- Of each kind only a few can wait to be deployed: 6 scouts, 6 supply trucks, 6 tanks, 4 artillery, 3 recon planes and 3 bombers. Every motor pool adds 2 of each.
 - A factory skips vehicles that are fully stocked and makes the next one in its queue. It only pauses when everything in the queue is fully stocked.
 
 ### Factory balance
@@ -378,7 +379,7 @@ The game should maintain consistent gameplay and combat outcomes for both player
 
 ### Testing mode
 - Chosen in the match settings, to try out mechanics and balance. Both players get a menu on the left. Each may only change their own rules while the match runs, and those of a computer opponent, but sees the other player's.
-- For each player: infinite materials, fog of war, instant building, army limit, invincible, materials income, production speed, giving or taking any amount of materials, and repairing everything.
+- For each player: infinite materials, fog of war, instant building, army limit, invincible, materials income, production speed, giving or taking any amount of materials, repairing everything, and clearing the dense fog. Switching the fog of war off and on again brings all unexplored land back.
 - Vehicles and planes of either side can be placed on the map by both players, buildings on forward positions too, and all of it can be removed.
 - Time can be paused, slowed down and sped up.
 
@@ -386,7 +387,7 @@ The game should maintain consistent gameplay and combat outcomes for both player
 - A lone player chooses an opponent before the match starts: an easy, medium or hard computer, or practice against an empty base.
 - The match waits until the choice is made. A rematch asks again.
 - The computer follows the same rules as a player: no extra materials, and only what its own side can see.
-- The computer uses everything a player can: all vehicles and structures, rally points, repairs, silent scouts, bombarding from afar, recon planes and bombers. It keeps its planes away from turrets it has seen. The two stronger ones also blow up jeeps to make room for tanks.
+- The computer uses everything a player can: all vehicles and structures, rally points, repairs, silent scouts, bombarding from afar, recon planes and bombers. It keeps its planes away from turrets it has seen. The two stronger ones also blow up scouts to make room for tanks.
 - In testing mode the computer can be switched off and on, and everything below works against it as well.
 - Difficulties differ in how fast the computer decides, how it grows its economy, and when and how strongly it attacks.
 
@@ -502,7 +503,7 @@ Players can construct different machines on their factory grid.
 - Costs more for each one already bought.
 
 ### Light vehicle factory
-- Produces jeeps and supply trucks.
+- Produces scouts and supply trucks.
 - Consumes power while operating.
 - Has its own production queue.
 
@@ -582,7 +583,7 @@ There should be multiple viable approaches to factory building.
 
 ### Light vehicle production
 - Prioritize light vehicle factories.
-- Produce many inexpensive jeeps and supply trucks.
+- Produce many inexpensive scouts and supply trucks.
 - Gain mobility and logistical flexibility.
 - Less effective against heavily armored enemies.
 
@@ -639,3 +640,14 @@ Avoid arbitrary hardcoded values scattered throughout the code. Keep balance val
 
 ## Look of the interface
 - The interface looks like field equipment: olive metal, bolts, stencil letters, warning stripes. Yellow means switched on.
+
+## Models and reactions
+
+- Everything on the map shows what it is doing. Wheels, tracks and propellers turn, barrels jump back when they fire, and artillery raises its gun when it stops.
+- The HQ has a rotary gun on its roof. It and the turrets point up at planes.
+- Below half of its health something smokes, below a quarter it burns.
+- A depot opens its door while an own vehicle is close. A construction site's walls grow with its progress.
+- In the factory, windows light up, fans turn and robot arms weld while a building works.
+- These are only looks. They follow from what a player can already see, so they give nothing away. Positions out of sight stand still.
+
+Models are drawn in `client/vehicles.js`, `client/places.js` and `client/machines.js`.

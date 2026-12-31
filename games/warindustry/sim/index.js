@@ -4,7 +4,7 @@ import {CELLS, cellAt, cellX, cellZ, inside} from './grid.js'
 import {generateMap} from './map.js'
 import {roadPoints} from './roadlines.js'
 import {nearestFree} from './path.js'
-import {updateVision} from './vision.js'
+import {knowsSite, updateVision} from './vision.js'
 import {findEnemy, gap, stepShells} from './combat.js'
 import {launch, stepFlights} from './flights.js'
 import {createUnit, formation, giveOrder, selfDestruct, stepUnits} from './units.js'
@@ -206,7 +206,7 @@ const ACTIONS = {
 	queue: (state, player, {id, vehicle}) => enqueue(state.players[player], id, vehicle),
 	cancel: (state, player, {id, item}) => cancel(state.players[player], id, item),
 	plan(state, player, {site, kind}) {
-		const place = state.sites.find(s => s.id === site && s.found[player])
+		const place = state.sites.find(s => s.id === site && knowsSite(s, player))
 		if (place && Object.hasOwn(STRUCTURES, kind)) {
 			state.players[player].plans[site] = kind
 		}
@@ -243,7 +243,7 @@ const ACTIONS = {
 
 // Supplies can only be sent once it's decided what they are for
 function supplyGoal(state, player, id) {
-	const site = state.sites.find(s => s.id === id && s.found[player])
+	const site = state.sites.find(s => s.id === id && knowsSite(s, player))
 	if (site && !plannedKind(state, player, site)) {
 		tell(state, player, {type: 'text', tone: 'bad', text: 'Choose what to build there first', x: site.x, z: site.z})
 		return null

@@ -9,6 +9,7 @@ export const RULES = {
 	orderQueue: 10, // how many orders can wait behind the current one
 	bombardShots: 4, // artillery with more orders waiting moves on after these
 	closeDetect: 5, // the only way to spot a vehicle in a forest
+	coverMargin: 1, // how far trees have to reach beyond a vehicle to hide it, so a few of them are not enough
 	revealTime: 3, // firing from a forest gives the position away
 	silentMemory: 5, // how long a silent unit keeps answering an attacker
 	wreckTime: 240, // of vehicles the enemy destroyed. Their owner can collect them
@@ -29,8 +30,9 @@ export const RULES = {
 
 // stock: how many of a kind can wait to be deployed. Factories stop making more until there is room
 export const VEHICLES = {
+	// Called scout in the game
 	jeep: {
-		name: 'Jeep', cost: 50, time: 8, stock: 6, hp: 60, speed: 10, turn: 4, vision: 26, radius: 1.5,
+		name: 'Scout', cost: 50, time: 8, stock: 6, hp: 60, speed: 10, turn: 4, vision: 26, radius: 1.5,
 		weapon: {range: 14, damage: 4, reload: 0.4, aim: 6, vsArmor: 0.25, vsBuilding: 0.1},
 		scrap: 2 // so many wrecks turn it into a loaded supply truck
 	},
@@ -98,7 +100,7 @@ export const SETTINGS = {
 // lifts: this takes a normal rule away, so the menu shows the rule as switched off
 export const MODS = {
 	materials: {name: 'Infinite materials', about: 'Machines, vehicles and supplies cost nothing'},
-	sight: {name: 'Fog of war', about: 'Switched off, the whole map is seen, even into forests. Vehicles see it as well and shoot at everything in range', lifts: true},
+	sight: {name: 'Fog of war', about: 'Switched off, the whole map is seen, even into forests. Vehicles see it as well and shoot at everything in range. Switched on again, unexplored land is hidden as before', lifts: true},
 	instant: {name: 'Instant building', about: 'Machines, vehicles and forward positions are finished at once'},
 	limits: {name: 'Army limit', about: 'Switched off, there can be any number of vehicles and motor pools', lifts: true},
 	immortal: {name: 'Invincible', about: 'Vehicles, planes, positions and the HQ take no damage'}

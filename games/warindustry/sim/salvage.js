@@ -1,6 +1,7 @@
 // Getting something back: jeeps collect the wrecks of their own side, and trucks bring supplies back to the base
 import {RULES, VEHICLES} from '../data.js'
 import {cellAt} from './grid.js'
+import {knowsLand} from './vision.js'
 import {gap, makeId, reach} from './combat.js'
 import {tell} from './events.js'
 
@@ -20,7 +21,7 @@ export function stepWrecks(state, dt) {
 
 // What a player can collect. Nobody knows about wrecks on land they never saw
 export const findWrecks = (state, player) =>
-	state.wrecks.filter(w => w.loot && w.owner === player && state.players[player].known[cellAt(w.x, w.z)])
+	state.wrecks.filter(w => w.loot && w.owner === player && knowsLand(state, player, cellAt(w.x, w.z)))
 
 // Wrecks other jeeps are already driving to
 const taken = (state, except) => state.units.filter(u => !except.includes(u) && u.order?.type === 'collect').map(u => u.order.wreck)
@@ -53,7 +54,7 @@ function becomeTruck(state, unit) {
 	const {hp, cargo} = VEHICLES.truck
 	// The same vehicle, so it stays selected and follows the orders it still has
 	Object.assign(unit, {type: 'truck', hp: hp * share, cargo, scrap: 0, silent: false, target: null, aim: unit.rot, order: null})
-	tell(state, unit.owner, {type: 'text', tone: 'good', text: 'A jeep became a supply truck', x: unit.x, z: unit.z})
+	tell(state, unit.owner, {type: 'text', tone: 'good', text: 'A scout became a supply truck', x: unit.x, z: unit.z})
 }
 
 // Returns where to drive, or null

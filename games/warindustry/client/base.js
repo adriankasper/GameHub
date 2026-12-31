@@ -2,7 +2,9 @@
 import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js'
 import {FACTORY} from '../data.js'
 import {WIDTH} from '../sim/grid.js'
+import {createKit, grimy} from './kit.js'
 import {ENEMY, MINE} from './models.js'
+import {dish} from './pieces.js'
 
 // Built for the left side, the other base is turned around. x grows towards the battlefield
 const EDGE = -WIDTH / 2
@@ -23,92 +25,6 @@ const YELLOW = 0xe6b72e
 const SAND = 0xb9a575
 
 const hash = n => (Math.sin(n * 127.1) * 43758.5453 % 1 + 1) % 1
-
-// Collects coloured pieces and turns them into one mesh, because drawing hundreds of small ones would be slow
-function createKit() {
-	const positions = []
-	const normals = []
-	const colours = []
-	const shapes = new Map()
-	const colour = new THREE.Color()
-	let place = new THREE.Matrix4()
-
-	function shape(type, ...args) {
-		const key = type + args
-		if (!shapes.has(key)) {
-			shapes.set(key, new THREE[type](...args))
-		}
-		return shapes.get(key)
-	}
-
-	const matrix = (x, y, z, turn = 0, tilt = 0, roll = 0) =>
-		new THREE.Matrix4().makeRotationFromEuler(new THREE.Euler(tilt, turn, roll, 'YXZ')).setPosition(x, y, z)
-
-	function add(geometry, hex, x, y, z, turn, tilt, roll) {
-		const piece = geometry.index ? geometry.toNonIndexed() : geometry.clone()
-		piece.applyMatrix4(matrix(x, y, z, turn, tilt, roll).premultiply(place))
-		const {position, normal} = piece.attributes
-		colour.set(hex)
-		for (let i = 0; i < position.count; i++) {
-			positions.push(position.getX(i), position.getY(i), position.getZ(i))
-			normals.push(normal.getX(i), normal.getY(i), normal.getZ(i))
-			colours.push(colour.r, colour.g, colour.b)
-		}
-		piece.dispose()
-	}
-
-	return {
-		shape, add,
-		// y is where a box or tube stands
-		box: (hex, w, h, d, x, y, z, turn, tilt, roll) => add(shape('BoxGeometry', w, h, d), hex, x, y + h / 2, z, turn, tilt, roll),
-		tube: (hex, top, bottom, h, x, y, z, turn, tilt, roll) => add(shape('CylinderGeometry', top, bottom, h, 14), hex, x, y + h / 2, z, turn, tilt, roll),
-		// Everything build() adds is moved and turned together
-		at(x, y, z, turn, build) {
-			const before = place
-			place = before.clone().multiply(matrix(x, y, z, turn))
-			build()
-			place = before
-		},
-		mesh(material) {
-			const g = new THREE.BufferGeometry()
-			g.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3))
-			g.setAttribute('normal', new THREE.Float32BufferAttribute(normals, 3))
-			g.setAttribute('color', new THREE.Float32BufferAttribute(colours, 3))
-			shapes.forEach(s => s.dispose())
-			const m = new THREE.Mesh(g, material)
-			m.castShadow = true
-			m.receiveShadow = true
-			return m
-		}
-	}
-}
-
-// Stains and dirt, so big surfaces don't look like plastic
-const GRIME = `
-	varying vec3 place;
-	float hash(vec2 p) {
-		return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
-	}
-	float cloud(vec2 p) {
-		vec2 f = fract(p);
-		p -= f;
-		f = f * f * (3.0 - 2.0 * f);
-		return mix(mix(hash(p), hash(p + vec2(1.0, 0.0)), f.x), mix(hash(p + vec2(0.0, 1.0)), hash(p + 1.0), f.x), f.y);
-	}`
-
-function grimy(material, paint) {
-	material.onBeforeCompile = shader => {
-		shader.vertexShader = shader.vertexShader
-			.replace('#include <common>', '#include <common>\nvarying vec3 place;')
-			.replace('#include <begin_vertex>', '#include <begin_vertex>\nplace = (modelMatrix * vec4(position, 1.0)).xyz;')
-		shader.fragmentShader = shader.fragmentShader
-			.replace('#include <common>', `#include <common>${GRIME}`)
-			.replace('#include <color_fragment>', `#include <color_fragment>\n${paint}`)
-	}
-	// Different code for the same kind of material
-	material.customProgramCacheKey = () => paint
-	return material
-}
 
 const wallShape = () => new THREE.ExtrudeGeometry(
 	new THREE.Shape([[-0.5, 0], [0.5, 0], [0.5, 0.3], [0.24, 0.75], [0.16, 3.2], [-0.16, 3.2], [-0.24, 0.75], [-0.5, 0.3]].map(p => new THREE.Vector2(...p))),
@@ -446,15 +362,12 @@ export function createBases(scene, side) {
 		// The radar on the roof turns
 		const radar = createKit()
 		radar.tube(STEEL, 0.2, 0.3, 1.2, 0, 0, 0)
-		const bowl = new THREE.SphereGeometry(2.4, 16, 5, 0, Math.PI * 2, 0, 0.75)
-		radar.add(bowl.translate(0, -2.4, 0), 0xd4d6ce, 0, 2.2, 0.4, 0, -1.2)
-		radar.add(bowl.scale(0.98, -1, 0.98).translate(0, -1.75, 0), 0xb4b7ae, 0, 2.2, 0.4, 0, -1.2)
-		radar.tube(DARK, 0.05, 0.05, 1.8, 0, 1.6, -0.5, 0, -1.2)
-		bowl.dispose()
-		const dish = radar.mesh(material)
-		dish.position.set(EDGE - 48, 7.45, -11)
-		base.add(dish)
-		dishes.push(dish)
+		dish(radar, 0xd4d6ce, 1.8, 0, 1.9, 0.3, 0, 1.2)
+		radar.beam(DARK, 0.05, [0, 1.9, 0.3], [0, 2.4, 1.7])
+		const turning = radar.mesh(material)
+		turning.position.set(EDGE - 48, 7.45, -11)
+		base.add(turning)
+		dishes.push(turning)
 
 		const cloth = new THREE.PlaneGeometry(3.4, 2, 10, 1).translate(1.7, 0, 0)
 		const flag = new THREE.Mesh(cloth, new THREE.MeshLambertMaterial({color: colour, side: THREE.DoubleSide}))
