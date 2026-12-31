@@ -55,11 +55,20 @@ export function createInput(root, world, actors, game) {
 		}
 	}
 
-	const enemyAt = (x, y) => nearest(game.view.units.filter(u => u.owner !== game.view.side), x, y, Math.max(16, scale() * 2.5)) ??
-		nearest([...game.view.sites.filter(s => s.side === 'enemy'), ...game.view.hqs.filter(h => h.owner !== game.view.side && h.seen)], x, y, scale() * 5, 2)
+	// A click next to a vehicle counts as well, unless there is something else under the cursor
+	const onUnit = (units, x, y) => nearest(units, x, y, Math.max(16, scale() * 2.5))
+	const byUnit = (units, x, y) => nearest(units, x, y, Math.max(24, scale() * 3.5))
+	const enemyAt = (x, y) => {
+		const units = game.view.units.filter(u => u.owner !== game.view.side)
+		return onUnit(units, x, y) ??
+			nearest([...game.view.sites.filter(s => s.side === 'enemy'), ...game.view.hqs.filter(h => h.owner !== game.view.side && h.seen)], x, y, scale() * 5, 2) ??
+			byUnit(units, x, y)
+	}
 	const wreckAt = (x, y) => nearest(game.view.wrecks.filter(w => w.owner === game.view.side && w.left !== undefined), x, y, Math.max(16, scale() * 3))
 	const homeAt = (x, y) => nearest(game.view.hqs.filter(h => h.owner === game.view.side), x, y, scale() * 7, 2)
 	const siteAt = (x, y) => nearest(game.view.sites, x, y, Math.max(16, scale() * 4))
+	const buildingAt = (x, y) => siteAt(x, y) ?? nearest(game.view.hqs.filter(h => game.watching || h.owner === game.view.side), x, y, scale() * 7, 2) ?? machineAt(x, y)
+	const ownAt = (x, y) => onUnit(own(), x, y) ?? (buildingAt(x, y) ? null : byUnit(own(), x, y))
 
 	// queue: do it after what they were told before
 	function order(name, x, y, queue) {
@@ -146,12 +155,12 @@ export function createInput(root, world, actors, game) {
 	}
 
 	function click(x, y, add) {
-		const unit = nearest(own(), x, y, Math.max(16, scale() * 2.5))
+		const unit = ownAt(x, y)
 		if (unit) {
 			game.select([unit.id], add)
 			return
 		}
-		const thing = siteAt(x, y) ?? nearest(game.view.hqs.filter(h => game.watching || h.owner === game.view.side), x, y, scale() * 7, 2) ?? machineAt(x, y)
+		const thing = buildingAt(x, y)
 		game.select(thing ? [thing.id] : [], false)
 	}
 
@@ -188,7 +197,7 @@ export function createInput(root, world, actors, game) {
 		} else if (type === 'found' && site) {
 			game.act({type: 'test', do: 'site', player, site: site.id, kind})
 		} else if (type === 'erase') {
-			const unit = nearest(game.view.units, x, y, Math.max(16, scale() * 2.5))
+			const unit = onUnit(game.view.units, x, y) ?? (site ? null : byUnit(game.view.units, x, y))
 			if (unit) {
 				game.act({type: 'test', do: 'remove', id: unit.id})
 			} else if (site) {
@@ -271,7 +280,7 @@ export function createInput(root, world, actors, game) {
 			world.turn(e.movementX, e.movementY)
 		} else if (drag?.pan) {
 			world.pan(-e.movementX / scale(), -e.movementY / scale())
-		} else if (drag && Math.hypot(mouse.x - drag.x, mouse.y - drag.y) > 6) {
+		} else if (drag && Math.hypot(mouse.x - drag.x, mouse.y - drag.y) > 10) {
 			box.hidden = false
 			Object.assign(box.style, {
 				left: `${Math.min(drag.x, mouse.x)}px`, top: `${Math.min(drag.y, mouse.y)}px`,
@@ -294,7 +303,7 @@ export function createInput(root, world, actors, game) {
 
 	// Every unit of the same kind on the screen
 	function onDouble(e) {
-		const unit = nearest(own(), e.clientX, e.clientY, Math.max(16, scale() * 2.5))
+		const unit = ownAt(e.clientX, e.clientY)
 		if (unit) {
 			game.select(own().filter(u => {
 				const p = world.project(u.x, u.z)

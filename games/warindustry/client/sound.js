@@ -7,10 +7,10 @@ import {FACTORY_VIEW, facing} from './scene.js'
 // The recordings differ a lot in loudness, volume evens that out
 const LOOPS = {
 	nature: {file: 'AmbientNature', volume: 12},
-	car: {file: 'CarEngineLoop', volume: 0.3, near: 35, far: 100},
-	tank: {file: 'TankEngineLoop', volume: 0.35, near: 35, far: 100},
-	// Planes are rare and loud, so they can be heard with the camera far away
-	plane: {file: 'PlaneEngineLoop', volume: 0.35, near: 120, far: 600},
+	car: {file: 'CarEngineLoop', volume: 0.35, near: 50, far: 240},
+	tank: {file: 'TankEngineLoop', volume: 0.4, near: 50, far: 240},
+	// Silent with the camera far away, zooming in brings them up
+	plane: {file: 'PlaneEngineLoop', volume: 0.17, near: 70, far: 240},
 	factory: {file: 'FactoryMachineLoop', volume: 0.22, near: 50, far: 130}
 }
 // Shots and explosions never get quieter than this share, wherever they are, so players notice them

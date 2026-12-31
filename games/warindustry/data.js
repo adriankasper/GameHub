@@ -45,9 +45,9 @@ export const VEHICLES = {
 		weapon: {range: 18, damage: 45, reload: 2.5, aim: 2, vsBuilding: 0.6}
 	},
 	artillery: {
-		name: 'Artillery', cost: 220, time: 40, stock: 4, hp: 100, speed: 3, turn: 1, vision: 10, radius: 2,
+		name: 'Artillery', cost: 220, time: 40, stock: 4, hp: 50, speed: 3, turn: 1, vision: 10, radius: 2,
 		// fixed: the whole vehicle has to stop and face the target
-		weapon: {range: 70, minRange: 12, damage: 120, reload: 8, aim: 1, fixed: true, shell: {speed: 35, scatter: 4, splash: 5, clears: 4}}
+		weapon: {range: 70, minRange: 12, damage: 75, reload: 8, aim: 1, fixed: true, shell: {speed: 35, scatter: 4, splash: 5, clears: 4}}
 	},
 	// Planes are gone after one flight. The recon plane is the only thing that sees into forests from afar
 	recon: {name: 'Recon plane', cost: 60, time: 20, stock: 3, flight: {speed: 40, vision: 45, time: 30}},
