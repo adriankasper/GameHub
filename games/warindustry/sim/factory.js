@@ -5,9 +5,9 @@ import {tell} from './events.js'
 
 const created = (type, x, y, turned = false) => ({
 	id: makeId(), type, x, y, turned, built: 0, on: true, powered: false, queue: [], work: 0, paid: false, waiting: 0,
-	// rally: where finished vehicles drive on their own. repeat: what is finished is queued again.
-	// paused: as many as allowed of everything in the queue are waiting to be deployed
-	rally: null, repeat: false, paused: false
+	// rally: where finished vehicles drive on their own.
+	// paused: as many as allowed of everything it should make are waiting to be deployed
+	rally: null, paused: false
 })
 
 export function createFactory() {
@@ -23,6 +23,7 @@ export function createFactory() {
 		ready: [], // finished vehicles waiting to be deployed
 		free: [...FACTORY.start], // machines still to be placed for free
 		machines: [],
+		repeat: [], // vehicles that factories without orders keep making, the next one first
 		// For the summary after the match
 		stats: {earned: 0, built: {}, lost: {}, destroyed: 0, damage: 0, positions: 0, razed: 0}
 	}
@@ -66,7 +67,9 @@ export const vehiclePrice = (me, type) => me.mods.materials ? 0 : VEHICLES[type]
 export const loadPrice = (me, type) => me.mods.materials ? 0 : VEHICLES[type].cargo ?? 0
 
 export function place(me, type, x, y, turned) {
-	const machine = {...created(type, x, y, turned), cost: price(me, type)}
+	// Gathers where the others of its kind do
+	const rally = me.machines.findLast(m => m.type === type)?.rally ?? null
+	const machine = {...created(type, x, y, turned), rally, cost: price(me, type)}
 	if (me.materials < machine.cost || isLimited(me, type) || !fits(me.machines, machine)) {
 		return
 	}
@@ -102,6 +105,8 @@ export function demolish(me, id) {
 	if (machine) {
 		me.materials += refund(me, machine) + salvage(machine)
 		me.machines.splice(me.machines.indexOf(machine), 1)
+		// Others take over what it hadn't begun
+		machine.queue.slice(+machine.paid).filter(q => !q.auto).forEach(q => order(me, q.type))
 	}
 }
 
@@ -115,10 +120,11 @@ export function toggle(me, id) {
 // Trucks and planes need a target, so only fighting vehicles can gather somewhere
 export const canRally = type => !!MACHINES[type].makes?.some(v => VEHICLES[v].weapon)
 
-export function repeat(me, id, on) {
-	const machine = me.machines.find(m => m.id === id)
-	if (machine && MACHINES[machine.type].makes) {
-		machine.repeat = !!on
+export const canMake = (machine, type) => !!MACHINES[machine.type].makes?.includes(type)
+
+export function repeat(me, type, on) {
+	if (Object.hasOwn(VEHICLES, type)) {
+		me.repeat = [...me.repeat.filter(t => t !== type), ...(on ? [type] : [])]
 	}
 }
 
@@ -132,37 +138,72 @@ export function rally(me, id, point) {
 
 export function enqueue(me, id, type) {
 	const machine = me.machines.find(m => m.id === id)
-	if (machine && MACHINES[machine.type].makes?.includes(type) && machine.queue.length < FACTORY.queueLimit) {
+	if (machine && canMake(machine, type) && machine.queue.length < FACTORY.queueLimit) {
 		machine.queue.push({id: makeId(), type})
 	}
 }
 
-export function cancel(me, id, item) {
-	const machine = me.machines.find(m => m.id === id)
-	const index = machine?.queue.findIndex(q => q.id === item) ?? -1
-	if (index < 0) {
+// For whichever factory has the least to do
+export function order(me, type) {
+	const load = m => m.queue.reduce((sum, q) => sum + VEHICLES[q.type].time, m.built < 1 || !m.on ? 1e6 : 0) - (m.paid ? m.work * VEHICLES[m.queue[0].type].time : 0)
+	const able = me.machines.filter(m => canMake(m, type) && m.queue.length < FACTORY.queueLimit)
+	if (able.length) {
+		enqueue(me, able.reduce((best, m) => load(m) < load(best) ? m : best).id, type)
+	}
+}
+
+// Takes back one order: the last one if possible, and what is being made only when nothing else is left
+export function cancel(me, type) {
+	const value = ({m, q, i}) => (i || !m.paid ? i + 1 : -m.work) - (q.auto ? 10 : 0)
+	const items = me.machines.flatMap(m => m.queue.map((q, i) => ({m, q, i}))).filter(({q}) => q.type === type)
+	if (!items.length) {
 		return
 	}
-	if (index === 0) {
-		me.materials += refund(me, machine)
-		machine.paid = false
-		machine.work = 0
+	const {m, q, i} = items.reduce((best, item) => value(item) > value(best) ? item : best)
+	if (q.auto) {
+		// Otherwise the next one would begin at once
+		repeat(me, type, false)
 	}
-	machine.queue.splice(index, 1)
+	if (i === 0) {
+		me.materials += refund(me, m)
+		m.paid = false
+		m.work = 0
+	}
+	m.queue.splice(i, 1)
 }
 
 // Those being made count as well, or two factories would go over the limit together
 const hasRoom = (me, type) =>
 	me.ready.filter(r => r.type === type).length + me.machines.filter(m => m.paid && m.queue[0].type === type).length < stockLimit(me, type)
 
+// An order another factory of its kind can't get to right now
+function takeOver(me, machine) {
+	for (const m of me.machines.filter(m => m !== machine && m.type === machine.type)) {
+		const index = m.queue.findIndex((q, i) => !q.auto && (i > 0 || !m.paid && !m.powered) && hasRoom(me, q.type))
+		if (index >= 0) {
+			return m.queue.splice(index, 1)[0]
+		}
+	}
+}
+
+// Its own orders first, then those of others, then what should be repeated.
 // Skips what there is no room for, so a full stock of jeeps doesn't hold up the trucks behind them
-function chooseNext(me, m) {
-	if (m.paid || !m.queue.length) {
+function chooseNext(me, m, power) {
+	const {makes} = MACHINES[m.type]
+	if (m.paid || !makes) {
 		m.paused = false
 		return
 	}
-	const next = m.queue.findIndex(q => hasRoom(me, q.type))
-	m.paused = next < 0
+	// Nothing was paid for these yet, so real orders may still go first
+	const old = m.queue.find(q => q.auto)
+	m.queue = m.queue.filter(q => !q.auto)
+	let next = m.queue.findIndex(q => hasRoom(me, q.type))
+	if (next < 0 && m.built >= 1 && m.on) {
+		const type = me.repeat.find(t => canMake(m, t) && hasRoom(me, t))
+		const extra = MACHINES[m.type].power <= power && takeOver(me, m) || type && (old?.type === type ? old : {id: makeId(), type, auto: true})
+		next = extra ? m.queue.push(extra) - 1 : -1
+	}
+	m.paused = next < 0 && (m.queue.length > 0 || me.repeat.some(t => canMake(m, t)))
 	if (next > 0) {
 		m.queue.unshift(...m.queue.splice(next, 1))
 	}
@@ -209,7 +250,7 @@ export function stepFactory(state, player, dt) {
 	// Oldest first, so when power runs out it's the newest machines that stop
 	for (const m of me.machines) {
 		const def = MACHINES[m.type]
-		chooseNext(me, m)
+		chooseNext(me, m, left)
 		const wants = wantsPower(me, m)
 		m.powered = wants && def.power <= left
 		me.usage += wants ? def.power : 0
@@ -232,13 +273,14 @@ export function stepFactory(state, player, dt) {
 		if (!m.paid) {
 			me.materials -= vehiclePrice(me, type)
 			m.paid = true
+			if (m.queue[0].auto) {
+				// Several kinds take turns
+				repeat(me, type, true)
+			}
 		}
 		m.work += progress(me, dt, vehicle.time)
 		if (m.work >= 1) {
 			me.ready.push({id: m.queue.shift().id, type, from: m.id})
-			if (m.repeat) {
-				m.queue.push({id: makeId(), type})
-			}
 			count(me.stats.built, type)
 			m.paid = false
 			m.work = 0

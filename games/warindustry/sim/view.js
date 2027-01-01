@@ -82,6 +82,7 @@ function factoryView(state, player) {
 		usage: me.usage,
 		free: me.free,
 		ready: me.ready,
+		repeat: me.repeat,
 		machines: me.machines.map(m => ({...m, built: short(m.built), work: short(m.work)})),
 		army: state.units.filter(u => u.owner === player).length,
 		armyLimit: armyLimit(me)

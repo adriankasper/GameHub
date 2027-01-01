@@ -32,6 +32,18 @@ const VEHICLE_TIPS = {
 	recon: 'Reveals a large area for a while, even inside forests. Turrets and the HQ shoot it down',
 	bomber: 'Devastating against tanks standing close together, useless against buildings. Turrets and the HQ shoot it down. Shows the area for a moment while it bombs'
 }
+const SHORT_VEHICLES = {truck: 'Truck', recon: 'Recon'}
+const GROUP_NAMES = {light: 'Light', heavy: 'Heavy', aircraft: 'Aircraft'}
+// Why a factory stands still, most important first: all of them, or only some
+const TROUBLES = {
+	power: ['No power', 'without power'],
+	materials: ['Needs materials', 'waiting for materials'],
+	stock: ['Stock is full', 'fully stocked'],
+	off: ['Switched off', 'switched off'],
+	building: ['Under construction', 'under construction']
+}
+// With Shift held
+const SEVERAL = 5
 const earns = centre => `+${siteIncome(centre)}/s`
 const SITE_TITLES = {neutral: 'Free forward position', enemy: 'Enemy position', mine: ''}
 const COMMANDS = [['attack', 'Attack', 'Q'], ['move', 'Move', 'M'], ['defend', 'Defend', 'E'], ['retreat', 'Retreat', 'R'], ['stop', 'Stop', 'X']]
@@ -62,7 +74,8 @@ const HELP = `
 		<li>Every finished forward position earns <b>${earns(false)}</b> without power, whatever is built there. The one in the centre of the map earns <b>${earns(true)}</b>. Each further extractor costs ${MACHINES.extractor.costStep} more than the last.</li>
 		<li>A <b>neutral turret</b> guards the centre and shoots at both sides. Nobody can damage it for the first ${CENTRE.truce / 60} minutes. After that it takes at least three tanks, and the position is free for whoever brings supplies first.</li>
 		<li><b>Construction sites</b> are weak until they are finished. Four scouts can tear one down in time.</li>
-		<li>With a <b>rally point</b>, finished vehicles drive there on their own, fight what they meet and hold the place. <b>Repeat</b> keeps a factory making what is in its queue.</li>
+		<li>With a <b>rally point</b>, finished vehicles drive there on their own, fight what they meet and hold the place. </li>
+		<li>Order vehicles in the <b>production list</b> on the right: the factory with the least to do makes them. <b>Right click</b> takes one back, <b>Shift+click</b> makes or deploys ${SEVERAL}. ${symbol('repeat')} keeps making a vehicle whenever a factory has no other orders.</li>
 		<li>Up to ${SETTINGS.army.start} vehicles can be on the battlefield. A <b>motor pool</b> adds ${MACHINES.pool.army}. Of each kind a few more can wait to be deployed: factories skip a kind that is fully stocked. <b>Self-destruct</b> vehicles to make room for better ones.</li>
 		<li><b>Forests</b> hide vehicles until an enemy almost touches them, but only where enough trees stand together to cover the whole vehicle. Firing gives them away, so use silent mode for ambushes. Your vehicles look <b>darker</b> while no enemy you know of can see them there.</li>
 		<li><b>Artillery</b> outranges everything and flattens forests, but is nearly blind and slow.</li>
@@ -244,8 +257,12 @@ export function createUI(root, game, {leave, endGame}) {
 			game.setPoint(action.id)
 		} else if (action.ui === 'select') {
 			game.select([action.id], false)
+		} else if (action.ui === 'unrally') {
+			game.view.me.machines.filter(m => m.type === action.group).forEach(m => game.act({type: 'rally', id: m.id}))
 		} else {
-			game.act(action)
+			for (let i = 0; i < (later && ['queue', 'cancel', 'deploy'].includes(action.type) ? SEVERAL : 1); i++) {
+				game.act(action)
+			}
 			const {waiting} = game
 			if (action.type === 'plan' && waiting?.site === action.site) {
 				game.act({type: 'order', ids: waiting.ids, order: 'supply', site: waiting.site, queue: waiting.queue})
@@ -266,6 +283,13 @@ export function createUI(root, game, {leave, endGame}) {
 		}
 	}
 	page.addEventListener('pointerdown', onPress)
+	// Some buttons do something else with a right click
+	page.addEventListener('pointerdown', e => {
+		const target = e.button === 2 && e.target.closest?.('[data-other]')
+		if (target) {
+			run(JSON.parse(target.dataset.other), e.shiftKey)
+		}
+	})
 	page.addEventListener('click', onPress)
 
 	const limit = most => most === UNLIMITED ? '∞' : most
@@ -284,89 +308,75 @@ export function createUI(root, game, {leave, endGame}) {
 	function overview(player) {
 		const me = game.view.factories[player]
 		const machines = Object.entries(count(me.machines.filter(m => !MACHINES[m.type].makes)))
-		const amounts = count(me.ready)
-		const ready = Object.keys(VEHICLES).filter(type => amounts[type]).map(type => [type, amounts[type]])
 		const list = (items, defs, empty) => `<div class="wi-list">${items.map(([type, n]) => `<span title="${defs[type].name}">${icon(type, 'small')}${n}</span>`).join('') || `<small>${empty}</small>`}</div>`
 		return `<section class="${player === Math.max(0, game.view.side) ? 'own' : 'foe'}"><h3>${safe(game.names[player])}</h3><div class="wi-numbers">${stats({me})}</div></section>
-			<section><h3>Ready to deploy</h3>${list(ready, VEHICLES, 'Nothing')}</section>
-			${production({me}, true)}
+			<section>${production({me}, true)}</section>
 			<section><h3>Other machines</h3>${list(machines, MACHINES, 'None yet')}</section>`
 	}
 
-	function factoryStatus(me, m) {
-		if (!m.on) {
-			return ['stopped', 'Switched off']
+	// The lamp of a factory, and which trouble it is in
+	function factoryStatus(m) {
+		if (m.built < 1) {
+			return ['idle', 'building']
 		}
-		if (!m.queue.length) {
-			return ['idle', 'Idle']
+		if (!m.on) {
+			return ['stopped', 'off']
 		}
 		if (m.paused) {
-			return ['waiting', 'Stock is full']
+			return ['waiting', 'stock']
 		}
-		return !m.powered ? ['stopped', 'No power'] : m.waiting ? ['waiting', 'Needs materials'] : ['working', 'Working']
+		if (!m.queue.length) {
+			return ['idle']
+		}
+		return !m.powered ? ['stopped', 'power'] : m.waiting ? ['waiting', 'materials'] : ['working']
 	}
 
-	// The queue as pictures, the first one is being made
-	function queueRow(m, watching) {
-		return m.queue.map((q, i) => {
-			const {name} = VEHICLES[q.type]
-			const picture = icon(q.type, 'small')
-			return watching ? `<span class="${i ? '' : 'on'}" title="${name}">${picture}</span>` :
-				`<button ${attribute({type: 'cancel', id: m.id, item: q.id})} title="Cancel ${name}" class="${i ? '' : 'on'}">${picture}<b>×</b></button>`
-		}).join('')
-	}
-
-	// What a factory does on its own
-	function automation(m) {
-		const gather = canRally(m.type) ? button(`${symbol('rally')}Rally point`, {ui: 'tool', tool: {type: 'rally', machine: m.id}}, {on: !!m.rally || game.tool?.machine === m.id, title: `Finished ${m.type === 'light' ? 'scouts' : 'vehicles'} deploy and drive there on their own`}) : ''
-		const clear = m.rally ? button('×', {type: 'rally', id: m.id}, {title: 'Remove the rally point'}) : ''
-		return `<div class="wi-chips">${gather}${clear}${button(`${symbol('repeat')}Repeat`, {type: 'repeat', id: m.id, on: !m.repeat}, {on: m.repeat, title: 'Finished vehicles go back into the queue'})}</div>`
-	}
-
-	function production({me}, watching = false) {
-		const factories = me.machines.filter(m => MACHINES[m.type].makes)
-		return factories.map(m => {
-			const def = MACHINES[m.type]
-			if (m.built < 1) {
-				return `<section><div class="wi-title">${icon(m.type)}<b>${def.name}<small>Under construction</small></b></div>${meter(Math.round(m.built * 20) / 20, 'build')}</section>`
-			}
-			const [state, text] = factoryStatus(me, m)
-			const tiles = def.makes.map(type => {
-				const v = VEHICLES[type]
-				return tile(type, v.name, `${cost(vehiclePrice(me, type), me.materials < vehiclePrice(me, type))} · ${v.time} s`, {type: 'queue', id: m.id, vehicle: type}, {off: m.queue.length >= FACTORY.queueLimit, title: `${VEHICLE_TIPS[type]}. Up to ${limit(stockLimit(me, type))} can wait to be deployed`})
-			})
-			return `<section><div class="wi-title" ${attribute({ui: 'select', id: m.id})}>${icon(m.type)}<b>${def.name}<small><i class="wi-lamp ${state}"></i>${text}</small></b></div>
-				${watching ? '' : `<div class="wi-tiles">${tiles.join('')}</div>${automation(m)}`}
-				${m.queue.length ? `<div class="wi-queue">${queueRow(m, watching)}</div>${meter(Math.round(m.work * 20) / 20)}` : ''}</section>`
-		}).join('')
-	}
-
-	function deployment(view) {
-		const {me} = view
-		const depots = view.sites.filter(s => s.side === 'mine' && s.kind === 'depot' && s.status === 'active')
-		const points = [{id: 'base', name: 'Main base', type: 'hq'}, ...depots.map((d, i) => ({id: d.id, name: `Depot ${i + 1}`, type: 'depot'}))]
+	// One row for each vehicle, however many factories there are. Rows keep their places, so the hand finds them
+	function production({me, sites = []}, watching = false) {
 		const amounts = count(me.ready)
 		const full = me.army >= me.armyLimit
-		// Light, heavy, planes. Each keeps its place even with none left, or the buttons would jump around while deploying
-		const items = Object.keys(VEHICLES).map(type => {
-			const {name, flight, cargo} = VEHICLES[type]
-			const badge = `${amounts[type] ?? 0}/${limit(stockLimit(me, type))}`
-			if (!amounts[type]) {
-				return tile(type, name, 'None', {}, {badge, off: true, title: VEHICLE_TIPS[type]})
-			}
-			const {id} = me.ready.find(r => r.type === type)
-			if (flight) {
-				return tile(type, name, 'Pick a target', {ui: 'tool', tool: {type: 'flight', vehicle: type}}, {badge, on: game.tool?.type === 'flight' && game.tool.vehicle === type, title: VEHICLE_TIPS[type]})
-			}
-			if (cargo) {
-				const load = loadPrice(me, type)
-				return tile(type, name, load ? `Loads ${cost(load, me.materials < load)}` : 'Deploy', {type: 'deploy', id, point: 'base'}, {badge, off: full || me.materials < load, title: 'Trucks always start from the main base'})
-			}
-			return tile(type, name, 'Deploy', {type: 'deploy', id, point: game.point}, {badge, off: full, title: VEHICLE_TIPS[type]})
+		const depots = sites.filter(s => s.side === 'mine' && s.kind === 'depot' && s.status === 'active')
+		const points = [{id: 'base', name: 'Main base'}, ...depots.map((d, i) => ({id: d.id, name: `Depot ${i + 1}`}))]
+		// Spectators see the same, but can't press anything
+		const press = (label, action, {className, other, ...options}) => watching ? `<span class="${className} ${options.on ? 'on' : ''}">${label}</span>` :
+			button(label, action, options).replace('class="', `${other ? `data-other='${JSON.stringify(other)}' ` : ''}class="${className} `)
+
+		const row = (type, factories) => {
+			const {name, flight, time} = VEHICLES[type]
+			const made = factories.flatMap(m => m.queue.filter(q => q.type === type)).length
+			const begun = factories.filter(m => m.paid && m.queue[0]?.type === type)
+			const share = Math.round(Math.max(0, ...begun.map(m => m.work)) * 20) * 5
+			const amount = vehiclePrice(me, type)
+			const crowded = factories.length > 0 && factories.every(m => m.queue.length >= FACTORY.queueLimit)
+			const make = press(`${icon(type, 'small')}<span>${SHORT_VEHICLES[type] ?? name}${watching ? '' : `<small>${crowded ? 'Queue full' : !factories.length ? 'No factory' : cost(amount, me.materials < amount)}</small>`}</span>${made ? `<b>×${made}</b>` : ''}${begun.length ? `<i style="width:${share}%"></i>` : ''}`,
+				{type: 'queue', vehicle: type}, {className: 'wi-make', off: crowded || !factories.length, other: {type: 'cancel', vehicle: type}, title: `${name}, takes ${time} s. ${VEHICLE_TIPS[type]}. Shift+click makes ${SEVERAL}, right click takes one back`})
+			const repeats = me.repeat.includes(type)
+			const again = press(symbol('repeat'), {type: 'repeat', vehicle: type, on: !repeats}, {className: 'wi-again', on: repeats, off: !factories.length && !repeats, title: `${repeats ? 'Stop making' : 'Keep making'} this whenever a factory has no other orders`})
+			const waiting = amounts[type] ?? 0
+			const load = loadPrice(me, type)
+			const short = load > me.materials
+			const trouble = !waiting ? 'None' : flight ? '' : full ? 'Army full' : short ? `Needs ${load}` : ''
+			const tool = {type: 'flight', vehicle: type}
+			const title = trouble === 'Army full' ? 'Build a motor pool, or self-destruct vehicles you no longer need' : `${stockLimit(me, type) === UNLIMITED ? 'Any number' : `Up to ${stockLimit(me, type)}`} can wait here. ${flight ? 'Pick a target on the map' : `${load ? `Takes ${load} materials along and always starts from the main base. ` : ''}Shift+click deploys ${SEVERAL}`}`
+			const ready = press(`<b>${waiting}/${limit(stockLimit(me, type))}</b>${watching ? '' : `<small>${trouble || (flight ? 'Launch' : load ? `Load ${load}` : 'Deploy')}</small>`}`,
+				flight ? {ui: 'tool', tool} : {type: 'deploy', vehicle: type, point: load ? 'base' : game.point}, {className: `wi-ready ${trouble ? '' : 'can'}`, off: !!trouble, on: flight && game.tool?.type === 'flight' && game.tool.vehicle === type, title})
+			return `<div class="wi-vehicle ${watching ? 'low' : ''}">${make}${again}${ready}</div>`
+		}
+
+		const groups = Object.entries(MACHINES).filter(([, {makes}]) => makes).map(([group, {name, makes}]) => {
+			const factories = me.machines.filter(m => m.type === group)
+			const states = factories.map(factoryStatus)
+			const lamps = factories.map((m, i) => `<button class="wi-lamp ${states[i][0]}" ${attribute({ui: 'select', id: m.id})} title="${name}${states[i][1] ? `: ${TROUBLES[states[i][1]][0].toLowerCase()}` : ''}. Click to select it"></button>`).join('')
+			const worst = Object.keys(TROUBLES).find(key => states.some(([, trouble]) => trouble === key))
+			const n = states.filter(([, trouble]) => trouble === worst).length
+			const text = !factories.length ? 'No factory yet' : !worst ? '' : n === factories.length ? TROUBLES[worst][0] : `${n} ${TROUBLES[worst][1]}`
+			const gathers = factories.some(m => m.rally)
+			const rally = watching || !factories.length || !canRally(group) ? '' : `<span>${button(`${symbol('rally')}Rally`, {ui: 'tool', tool: {type: 'rally', group}}, {on: gathers || game.tool?.group === group, title: 'Finished vehicles deploy and drive there on their own'})}${gathers ? button('×', {ui: 'unrally', group}, {title: 'Remove the rally point'}) : ''}</span>`
+			const rows = factories.length || makes.some(type => amounts[type]) ? makes.map(type => row(type, factories)).join('') : ''
+			return `<section><div class="wi-group"><b>${GROUP_NAMES[group]}</b>${lamps}<small class="${['power', 'materials'].includes(worst) ? 'bad' : ''}">${text}</small>${rally}</div>${rows}</section>`
 		})
-		const choice = points.length > 1 ? `<div class="wi-chips">${points.map(p => button(`${icon(p.type, 'small')}${p.name}`, {ui: 'point', id: p.id}, {on: game.point === p.id})).join('')}</div>` : ''
-		return `<section class="wi-ready"><h3>Ready to deploy</h3>${full ? '<p class="bad">Your army is full. Build a motor pool, or self-destruct vehicles you no longer need</p>' : ''}${choice}
-			${me.ready.length ? `<div class="wi-tiles">${items.join('')}</div>` : '<small>Finished vehicles wait here</small>'}</section>`
+		const choice = points.length > 1 ? `<div class="wi-chips"><small>Deploy at</small>${points.map(p => button(p.name, {ui: 'point', id: p.id}, {on: game.point === p.id})).join('')}</div>` : ''
+		return `${watching ? '' : `<h3>Production</h3>${choice}`}<div class="wi-heads"><small>${watching ? 'Being made' : 'Make <i>right click: one less</i>'}</small><small>Ready</small></div>${groups.join('')}`
 	}
 
 	// The numbers that matter when deciding where to send something
@@ -476,13 +486,19 @@ export function createUI(root, game, {leave, endGame}) {
 			<p>${loads} more load${loads === 1 ? '' : 's'} of ${VEHICLES.truck.cargo} needed</p>${send()}`
 	}
 
+	// The list sets it for all of a kind, this only for one
+	function gathering(m) {
+		const clear = m.rally ? button('×', {type: 'rally', id: m.id}, {title: 'Remove the rally point'}) : ''
+		return `<div class="wi-chips">${button(`${symbol('rally')}Rally point`, {ui: 'tool', tool: {type: 'rally', machine: m.id}}, {on: !!m.rally || game.tool?.machine === m.id, title: 'Finished vehicles of this factory deploy and drive there on their own'})}${clear}</div>`
+	}
+
 	function machinePanel(machine) {
 		const def = MACHINES[machine.type]
 		const {me} = game.factories().find(f => f.me.machines.includes(machine))
 		const status = machine.built < 1 ? 'under construction' : !machine.on ? 'switched off' : isWorking(me, machine) || def.storage || def.army ? 'working' : def.power && !machine.powered && (def.income ? me.materials < me.capacity : machine.queue.length) ? 'no power' : 'idle'
 		const power = def.power ? ` · uses ${def.power} power` : def.stock ? ` slots, and ${def.stock} more of each vehicle can wait to be deployed` : ''
 		const used = isInUse(me, machine, me.army)
-		return `<h3><span>${icon(machine.type, 'small')} ${def.name}</span><small>${status}</small></h3><p>${ABOUT[machine.type](def)}${power}</p>${game.watching ? '' : `${def.makes ? automation(machine) : ''}${canRally(machine.type) ? '<p>Right click on the battlefield to set the rally point</p>' : ''}<div class="wi-row">
+		return `<h3><span>${icon(machine.type, 'small')} ${def.name}</span><small>${status}</small></h3><p>${ABOUT[machine.type](def)}${power}</p>${game.watching ? '' : `${canRally(machine.type) ? gathering(machine) : ''}${canRally(machine.type) ? '<p>Right click on the battlefield to set the rally point</p>' : ''}<div class="wi-row">
 			${def.power ? button(machine.on ? 'Switch off' : 'Switch on', {type: 'toggle', id: machine.id}) : ''}
 			${button(`Demolish<small>+${salvage(machine)}</small>`, {type: 'demolish', id: machine.id}, {off: used, title: used ? 'Its army slots are in use' : ''})}</div>`}`
 	}
@@ -617,7 +633,7 @@ export function createUI(root, game, {leave, endGame}) {
 			put('side', overview(1 - mine))
 		} else {
 			put('stats', stats(view))
-			put('side', deployment(view) + production(view))
+			put('side', production(view))
 		}
 		const testing = !!view.testing && !watching
 		page.classList.toggle('testing', testing)

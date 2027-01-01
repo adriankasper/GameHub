@@ -226,7 +226,7 @@ export function createInput(root, world, actors, game) {
 				order(tool.order, x, y, keep)
 			}
 		} else if (tool.type === 'rally') {
-			setRally(ownMachines().filter(m => keep || m.id === tool.machine), x, y)
+			setRally(ownMachines().filter(m => keep || m.id === tool.machine || m.type === tool.group), x, y)
 			game.setTool(null)
 			return
 		} else if (tool.type === 'flight') {

@@ -14,7 +14,7 @@ import {assignWrecks, stepWrecks, unloadOrder} from './salvage.js'
 import {createAI, think} from './ai.js'
 import {testAction} from './testing.js'
 import {createHistory, record} from './history.js'
-import {armyLimit, cancel, createFactory, demolish, enqueue, isInUse, loadPrice, place, rally, repeat, stepFactory, toggle} from './factory.js'
+import {armyLimit, cancel, createFactory, demolish, enqueue, isInUse, loadPrice, order, place, rally, repeat, stepFactory, toggle} from './factory.js'
 
 const STEP = 0.1
 
@@ -222,19 +222,21 @@ const ACTIONS = {
 		}
 	},
 	toggle: (state, player, {id}) => toggle(state.players[player], id),
-	repeat: (state, player, {id, on}) => repeat(state.players[player], id, on),
+	repeat: (state, player, {vehicle, on}) => repeat(state.players[player], vehicle, on),
 	rally: (state, player, {id, x, z}) => rally(state.players[player], id, isPoint(x, z) ? inside(x, z) : null),
-	queue: (state, player, {id, vehicle}) => enqueue(state.players[player], id, vehicle),
-	cancel: (state, player, {id, item}) => cancel(state.players[player], id, item),
+	// Without a factory the best one is chosen
+	queue: (state, player, {id, vehicle}) => id ? enqueue(state.players[player], id, vehicle) : order(state.players[player], vehicle),
+	cancel: (state, player, {vehicle}) => cancel(state.players[player], vehicle),
 	plan(state, player, {site, kind}) {
 		const place = state.sites.find(s => s.id === site && knowsSite(s, player))
 		if (place && Object.hasOwn(STRUCTURES, kind)) {
 			state.players[player].plans[site] = kind
 		}
 	},
-	deploy(state, player, {id, point, site, x, z}) {
+	// A certain one, or any of a kind
+	deploy(state, player, {id, vehicle, point, site, x, z}) {
 		const me = state.players[player]
-		const index = me.ready.findIndex(r => r.id === id)
+		const index = me.ready.findIndex(r => r.id === id || r.type === vehicle)
 		if (index < 0) {
 			return
 		}

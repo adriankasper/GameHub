@@ -234,7 +234,7 @@ Different factories produce different types of vehicles.
 - Vehicles can be deployed from the main base or constructed vehicle depots.
 - Up to 40 vehicles per player can be on the battlefield, and 10 more with every motor pool. Those waiting to be deployed don't count towards that.
 - Of each kind only a few can wait to be deployed: 6 scouts, 6 supply trucks, 6 tanks, 4 artillery, 3 recon planes and 3 bombers. Every motor pool adds 2 of each.
-- A factory skips vehicles that are fully stocked and makes the next one in its queue. It only pauses when everything in the queue is fully stocked.
+- A factory skips vehicles that are fully stocked and makes the next one it has an order for. It only pauses when everything it should make is fully stocked.
 
 ### Factory balance
 - Players start with limited resources and basic production machines.
@@ -359,7 +359,7 @@ Each player has an HQ located in their base area.
 - Deployment locations should be visible and selectable through the game interface.
 
 ### Rally points
-- Every light and heavy vehicle factory can have a rally point on the battlefield, marked with a flag only its owner sees.
+- Light and heavy vehicle factories can have a rally point on the battlefield, marked with a flag only its owner sees. It is set for all factories of a kind at once, or for a single one after selecting it. New factories gather where the others of their kind do.
 - Its finished vehicles deploy on their own, from the HQ or the depot nearest to the point. They fight what they meet on the way and hold the place.
 - Vehicles from that factory that already wait to be deployed leave as well. With a full army they wait until there is room.
 - Supply trucks and planes need a target, so they always wait for the player.
@@ -520,17 +520,14 @@ Players can construct different machines on their factory grid.
 ### Light vehicle factory
 - Produces scouts and supply trucks.
 - Consumes power while operating.
-- Has its own production queue.
 
 ### Heavy vehicle factory
 - Produces tanks and artillery.
 - Consumes more power than a light vehicle factory.
-- Has its own production queue.
 
 ### Aircraft factory
 - Produces recon planes and bombers.
 - Consumes power.
-- Has its own production queue.
 
 ### Storage facility
 - Increases maximum material storage capacity.
@@ -545,16 +542,18 @@ Vehicles are manufactured inside their respective factories.
 ### Production rules
 - Each vehicle has a material cost and production time.
 - The player selects which vehicle to manufacture.
-- Vehicles are added to the relevant factory's production queue.
+- Vehicles are ordered in one production list with a row for each vehicle, however many factories there are. The row shows the price, how many are ordered, how far the first one is, and how many are ready to deploy.
+- Every order goes to the factory with the least to do. An idle factory takes over orders that another one can't get to, for example without power.
+- The list has a lamp for each factory and says what is wrong when one stands still. A click on the lamp selects the factory.
 - Factories manufacture vehicles one at a time.
 - Multiple factories can manufacture vehicles simultaneously.
 - Production pauses if the factory does not have enough materials or power.
 - Materials are deducted when production begins.
 - Once production finishes, the vehicle enters the deployment queue.
 - The vehicle being made appears on the roof of its factory piece by piece, as far as production has come. An idle factory shows its logo.
-- Repeat: a factory can put every finished vehicle back into its queue, so it keeps making the same mix. It skips what is fully stocked, and only pauses when everything in the queue is.
+- Repeat: each vehicle can be made again and again, by every factory that has no other orders. Several repeated kinds take turns, and what is fully stocked is skipped.
 
-Players can change the production queue at any time. Cancelled production should refund a portion of the materials, depending on how much production has already completed.
+Players can take back orders at any time, the last one first. Cancelled production should refund a portion of the materials, depending on how much production has already completed.
 
 ## Supply Truck Logistics
 

@@ -308,7 +308,7 @@ test('production charges at the start and refunds the unfinished part', () => {
 	assert.equal(me.materials, 300)
 	run(state, VEHICLES.jeep.time / 2)
 	assert.equal(Math.round(me.materials), 300 - VEHICLES.jeep.cost)
-	act(state, 'a', {type: 'cancel', id: light.id, item: light.queue[0].id})
+	act(state, 'a', {type: 'cancel', vehicle: 'jeep'})
 	assert.ok(Math.abs(me.materials - 300 + VEHICLES.jeep.cost / 2) < 2)
 	act(state, 'a', {type: 'queue', id: light.id, vehicle: 'jeep'})
 	run(state, 9)
@@ -651,7 +651,7 @@ test('free materials in testing mode, only for whom they are switched on', () =>
 	act(state, 'a', {type: 'deploy', id: me.ready.find(r => r.type === 'truck').id, point: 'base'})
 	act(state, 'a', {type: 'queue', id: heavy.id, vehicle: 'tank'})
 	run(state, 1, [PLAYERS[0]])
-	act(state, 'a', {type: 'cancel', id: heavy.id, item: heavy.queue[0].id})
+	act(state, 'a', {type: 'cancel', vehicle: 'tank'})
 	act(state, 'a', {type: 'demolish', id: heavy.id})
 	assert.ok(state.units.some(u => u.owner === 0 && u.type === 'truck'))
 	assert.equal(me.materials, 0, 'and nothing is paid back')
@@ -1337,8 +1337,7 @@ test('a full army does not stop production, only a full stock does', () => {
 	me.mods.materials = true
 	const light = me.machines.find(m => m.type === 'light')
 	const waiting = type => me.ready.filter(r => r.type === type).length
-	act(state, 'a', {type: 'repeat', id: light.id, on: true})
-	act(state, 'a', {type: 'queue', id: light.id, vehicle: 'jeep'})
+	act(state, 'a', {type: 'repeat', vehicle: 'jeep', on: true})
 	while (state.units.length < SETTINGS.army.start) {
 		add(state, 'jeep', 0, -100, 60)
 	}
@@ -1347,19 +1346,20 @@ test('a full army does not stop production, only a full stock does', () => {
 	run(state, 20)
 	assert.equal(waiting('jeep'), VEHICLES.jeep.stock)
 	assert.ok(light.paused && !isWorking(me, light))
-	// Others in the queue are made meanwhile
-	act(state, 'a', {type: 'queue', id: light.id, vehicle: 'truck'})
+	// Others are made meanwhile, even with an order for more of the first kind before them
+	act(state, 'a', {type: 'queue', vehicle: 'jeep'})
+	act(state, 'a', {type: 'queue', vehicle: 'truck'})
 	run(state, 1)
 	assert.ok(!light.paused && light.queue[0].type === 'truck')
-	run(state, VEHICLES.truck.time * VEHICLES.truck.stock + 20)
-	assert.deepEqual([waiting('jeep'), waiting('truck'), light.queue.length], [VEHICLES.jeep.stock, VEHICLES.truck.stock, 2])
+	run(state, VEHICLES.truck.time + 1)
+	assert.deepEqual([waiting('jeep'), waiting('truck'), light.queue.map(q => q.type)], [VEHICLES.jeep.stock, 1, ['jeep']])
 	assert.ok(light.paused, 'nothing left with room')
+	act(state, 'a', {type: 'repeat', vehicle: 'jeep', on: false})
 	me.ready.splice(me.ready.findIndex(r => r.type === 'jeep'), 1)
 	run(state, 1)
 	assert.ok(!light.paused && light.queue[0].type === 'jeep', 'goes on as soon as there is room')
-	act(state, 'a', {type: 'repeat', id: light.id, on: false})
 	run(state, 30)
-	assert.deepEqual([waiting('jeep'), light.queue.map(q => q.type)], [VEHICLES.jeep.stock, ['truck']], 'without repeat as well')
+	assert.deepEqual([waiting('jeep'), light.queue], [VEHICLES.jeep.stock, []])
 })
 
 test('two factories do not go over a stock limit together', () => {
@@ -1368,10 +1368,7 @@ test('two factories do not go over a stock limit together', () => {
 	me.mods.materials = true
 	act(state, 'a', {type: 'build', machine: 'light', x: 0, y: 3, turned: false})
 	run(state, MACHINES.light.time + 1)
-	for (const light of me.machines.filter(m => m.type === 'light')) {
-		act(state, 'a', {type: 'repeat', id: light.id, on: true})
-		act(state, 'a', {type: 'queue', id: light.id, vehicle: 'jeep'})
-	}
+	act(state, 'a', {type: 'repeat', vehicle: 'jeep', on: true})
 	run(state, 100)
 	assert.equal(me.ready.length, VEHICLES.jeep.stock)
 })
@@ -1762,4 +1759,112 @@ test('a shield out of sight stays the way it was last seen', () => {
 	const seen = view(state, 'a').sites.find(s => s.id === site.id)
 	assert.deepEqual([seen.seen, seen.side, seen.safe], [false, 'enemy', undefined])
 	assert.ok(view(state, 'b').sites.find(s => s.id === site.id).safe > 58)
+})
+
+// Two heavy factories and enough power for both
+function twoFactories() {
+	const state = setup()
+	const me = state.players[0]
+	me.materials = 5000
+	const {generator} = Object.fromEntries(me.machines.map(m => [m.type, m]))
+	me.machines = [generator, {...generator, id: 'g2'}]
+	act(state, 'a', {type: 'build', machine: 'heavy', x: 0, y: 3, turned: false})
+	act(state, 'a', {type: 'build', machine: 'heavy', x: 4, y: 3, turned: false})
+	const [one, two] = me.machines.slice(2)
+	run(state, MACHINES.heavy.time + 1)
+	me.materials = 5000
+	const queue = vehicle => act(state, 'a', {type: 'queue', vehicle})
+	return {state, me, one, two, generator, queue, types: () => [one, two].map(m => m.queue.map(q => q.type))}
+}
+
+test('orders go to the factory with the least to do', () => {
+	const {state, me, one, two, queue, types} = twoFactories()
+	queue('artillery')
+	queue('tank')
+	queue('tank')
+	queue('tank')
+	assert.deepEqual(types(), [['artillery', 'tank'], ['tank', 'tank']])
+	queue('jeep')
+	assert.equal(one.queue.length + two.queue.length, 4, 'nobody here makes jeeps')
+	// The last orders are taken back first, what is being made last
+	run(state, 5)
+	const cancel = vehicle => act(state, 'a', {type: 'cancel', vehicle})
+	cancel('tank')
+	cancel('tank')
+	assert.deepEqual(types(), [['artillery'], ['tank']])
+	const before = me.materials
+	cancel('tank')
+	assert.deepEqual(types(), [['artillery'], []])
+	assert.ok(me.materials > before + VEHICLES.tank.cost / 2)
+	cancel('tank')
+	cancel('constructor')
+	assert.deepEqual(types(), [['artillery'], []])
+})
+
+test('an idle factory takes over orders that would have to wait', () => {
+	const {state, me, one, two, queue, types} = twoFactories()
+	act(state, 'a', {type: 'queue', id: one.id, vehicle: 'tank'})
+	act(state, 'a', {type: 'queue', id: one.id, vehicle: 'artillery'})
+	run(state, 0.2)
+	assert.deepEqual(types(), [['tank'], ['artillery']])
+	// Also from one that is switched off, and from one that is demolished
+	me.machines.forEach(m => m.queue = [])
+	one.paid = two.paid = false
+	act(state, 'a', {type: 'toggle', id: two.id})
+	act(state, 'a', {type: 'queue', id: two.id, vehicle: 'tank'})
+	run(state, 0.2)
+	assert.deepEqual(types(), [['tank'], []])
+	act(state, 'a', {type: 'queue', id: one.id, vehicle: 'tank'})
+	act(state, 'a', {type: 'demolish', id: one.id})
+	assert.deepEqual(two.queue.map(q => q.type), ['tank'], 'only the one that was not begun')
+	// With power for one only, the other doesn't grab it back and forth
+	act(state, 'a', {type: 'toggle', id: two.id})
+	run(state, VEHICLES.tank.time + 1)
+	assert.equal(me.ready.length, 1)
+	queue('tank')
+	run(state, VEHICLES.tank.time + 1)
+	assert.equal(me.ready.length, 2)
+})
+
+test('repeated vehicles take turns, and orders go first', () => {
+	const {state, me, one, two, queue} = twoFactories()
+	const repeat = (vehicle, on) => act(state, 'a', {type: 'repeat', vehicle, on})
+	act(state, 'a', {type: 'toggle', id: two.id})
+	repeat('tank', true)
+	repeat('artillery', true)
+	repeat('toString', true)
+	assert.deepEqual(view(state, 'a').me.repeat, ['tank', 'artillery'])
+	run(state, VEHICLES.tank.time + VEHICLES.artillery.time + VEHICLES.tank.time + 2)
+	assert.deepEqual(me.ready.map(r => r.type), ['tank', 'artillery', 'tank'])
+	// Too poor for the next one: an order still gets ahead of it
+	me.machines.forEach(m => m.queue = [])
+	one.paid = false
+	one.work = me.materials = 0
+	run(state, 0.5)
+	assert.ok(one.queue[0].auto && one.waiting)
+	queue('tank')
+	run(state, 0.2)
+	assert.deepEqual(one.queue.map(q => !!q.auto), [false])
+	// Taking back the last one also ends the repeating
+	me.materials = 5000
+	act(state, 'a', {type: 'cancel', vehicle: 'tank'})
+	repeat('artillery', false)
+	run(state, 0.5)
+	assert.ok(one.queue[0].auto && one.paid)
+	act(state, 'a', {type: 'cancel', vehicle: 'tank'})
+	run(state, 0.5)
+	assert.deepEqual([one.queue, me.repeat], [[], []])
+})
+
+test('deploying by kind, and new factories gather where the others do', () => {
+	const {state, me, one} = twoFactories()
+	me.ready.push({id: 'x', type: 'tank'}, {id: 'y', type: 'artillery'}, {id: 'z', type: 'tank'})
+	act(state, 'a', {type: 'deploy', vehicle: 'tank', point: 'base'})
+	act(state, 'a', {type: 'deploy', vehicle: 'tank', point: 'base'})
+	act(state, 'a', {type: 'deploy', vehicle: 'tank', point: 'base'})
+	assert.deepEqual([state.units.map(u => u.type), me.ready.map(r => r.id)], [['tank', 'tank'], ['y']])
+	me.machines = [me.machines[0], one]
+	act(state, 'a', {type: 'rally', id: one.id, x: 5, z: 6})
+	act(state, 'a', {type: 'build', machine: 'heavy', x: 4, y: 3, turned: false})
+	assert.deepEqual(me.machines.at(-1).rally, {x: 5, z: 6})
 })
