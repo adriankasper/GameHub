@@ -16,11 +16,11 @@ const LOOPS = {
 // Shots and explosions never get quieter than this share, wherever they are, so players notice them
 const ALERT = 0.35
 const SHOTS = {
-	gun: {file: 'GunShot', volume: 0.22},
-	tank: {file: 'explode', volume: 0.5},
-	turret: {file: 'explodemini', volume: 0.35},
-	artillery: {file: 'CannonShot', volume: 0.6},
-	blast: {file: 'explodemini', volume: 0.5}
+	gun: {file: 'GunFiring', volume: 0.22},
+	tank: {file: 'Explosion2', volume: 0.5},
+	turret: {file: 'Explosion1', volume: 0.35},
+	artillery: {file: 'ArtilleryFiring', volume: 0.6},
+	blast: {file: 'Explosion1', volume: 0.5}
 }
 const ENGINES = {jeep: 'car', truck: 'car', tank: 'tank', artillery: 'tank'}
 const FIRES = {jeep: 'gun', hq: 'gun', tank: 'tank', turret: 'turret', artillery: 'artillery'}
@@ -34,8 +34,8 @@ export const GROUPS = {
 	ambient: {name: 'Ambient', files: ['AmbientNature']},
 	factory: {name: 'Factory', files: ['FactoryMachineLoop']},
 	engines: {name: 'Engines', files: ['TankEngineLoop', 'CarEngineLoop', 'PlaneEngineLoop']},
-	gunfire: {name: 'Gunfire', files: ['GunShot', 'explode', 'CannonShot']},
-	explosions: {name: 'Explosions', files: ['explodemini']}
+	gunfire: {name: 'Gunfire', files: ['GunFiring', 'Explosion2', 'ArtilleryFiring']},
+	explosions: {name: 'Explosions', files: ['Explosion1']}
 }
 export const LOUDEST = 2
 
