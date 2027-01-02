@@ -16,6 +16,7 @@ Live at https://adriankasper.github.io/GameHub/
 - `directory.js`: list of public lobbies.
 - `games/<name>.js` or `games/<name>/index.js`: one game each. Card pictures are in `games/covers/`.
 - `.github/workflows/pages.yml`: deploys on push to `main` and writes the version (commit count) into the footer. It also adds `?v=<version>` to the address of every js, css and svg file, so browsers never mix old and new files. This needs relative addresses in single quotes.
+- The branch `wargame-legacy` holds the first playable War Industry. The same workflow puts it at `/GameHub/wargame-legacy/`. It has its own `APP_ID`, so its rooms don't mix with the current ones. Leave it as it is.
 
 ## Adding a game
 Export an object, then import it and add it to `games` in `app.js`.

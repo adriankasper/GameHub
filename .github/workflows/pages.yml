@@ -25,13 +25,18 @@ jobs:
         with:
           # The whole history is needed to count commits
           fetch-depth: 0
+      # The first playable version of War Industry, to compare with: .../GameHub/wargame-legacy/
+      - uses: actions/checkout@v6
+        with:
+          ref: wargame-legacy
+          path: wargame-legacy
       - name: Write the version into the page
         run: sed -i "s|<footer id=\"version\">dev</footer>|<footer id=\"version\">v$(git rev-list --count HEAD)</footer>|" index.html
       # Browsers keep files for 10 minutes. New addresses stop them from mixing old and new ones after a deploy
       - name: Add the version to the address of every file
         run: |
           V=$(git rev-list --count HEAD)
-          sed -i -E "s#(src|href)=\"([^\":]+\.(js|css))\"#\1=\"\2?v=$V\"#g" index.html
+          sed -i -E "s#(src|href)=\"([^\":]+\.(js|css))\"#\1=\"\2?v=$V\"#g" index.html wargame-legacy/index.html
           find . -name '*.js' -not -path './.git/*' -exec sed -i -E "s#'(\.\.?/[^']+\.(js|css|svg))'#'\1?v=$V'#g" {} +
       - uses: actions/upload-pages-artifact@v5
         with:
