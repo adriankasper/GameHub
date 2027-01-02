@@ -1,13 +1,9 @@
 import {connect, seatedPlayers} from './net.js'
 import {openDirectory} from './directory.js'
-import tictactoe from './games/tictactoe.js'
-import clickrace from './games/clickrace.js'
-import airport from './games/airport/index.js'
-import quoridor from './games/quoridor/index.js'
 import warindustry from './games/warindustry/index.js'
 
-// Add new games here
-const games = {tictactoe, clickrace, airport, quoridor, warindustry}
+// This branch only keeps the first playable version of War Industry
+const games = {warindustry}
 
 const $ = id => document.getElementById(id)
 

@@ -1,7 +1,7 @@
 import {joinRoom} from 'https://esm.run/trystero@0.27.0'
 
 // Unique to this site, so other Trystero apps don't share your rooms
-export const APP_ID = 'adrian-game-hub-ddea56ab'
+export const APP_ID = 'adrian-game-hub-ddea56ab-war-game-first'
 
 // The players who take part in the running game. Everyone else spectates
 export function seatedPlayers(snapshot) {
